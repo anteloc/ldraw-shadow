@@ -73,11 +73,20 @@ def test_generate_all_runs_levels_in_order_and_counts_inheriting_files(ldraw_dir
     assert report.inheriting == ["1751"]
 
 
-def test_candidates_come_in_dependency_levels(ldraw_dir):
-    level = {code: i for i, codes in enumerate(candidates(ldraw_dir)) for code in codes}
+def test_candidates_come_in_dependency_levels(ldraw_dir, official_shadow):
+    level = {code: i for i, codes in enumerate(candidates(ldraw_dir, official_shadow)) for code in codes}
 
     assert level["s/1751s01"] == 0 and level["1751"] == 1  # a part runs after the subpart it uses
     assert level["s/1746s02"] < level["s/1746s01"]  # ... a subpart after a subpart it uses
     assert level["10040"] < level["10040c01"] < level["10039"]  # ... and a part after parts it uses
     assert {"s/87079s01", "3031"} <= set(level)
     assert not {"3005", "3024"} & set(level)  # no open stud tubes anywhere in their tree
+
+
+def test_candidates_leave_out_files_used_by_parts_with_receptacles_of_their_own(ldraw_dir, official_shadow):
+    # Plate 3 x 4 with 4 Studs in Centre: 88646 has its own receptacles, so a shadow file for its
+    # subpart would give it a second set. Its printed variant 88646p05 has none and gets its own file.
+    codes = {code for level in candidates(ldraw_dir, official_shadow) for code in level}
+
+    assert "s/88646s01" not in codes
+    assert {"88646p05", "s/1751s01"} <= codes

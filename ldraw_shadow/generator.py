@@ -6,18 +6,18 @@ from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 
-from ldraw.connection_metadata import parse_ldcad_text
+from ldraw.connection_metadata import LDCadShadowLibrary, parse_ldcad_text
 from ldraw.connection_types import METADATA_SOURCES, ConnectionRole, CylindricalProfile, SectionShape
 from ldraw.errors import PartError
 from ldraw.part_geometry import clear_part_geometry_cache
 
 from ldraw_shadow.footprint import Faces
-from ldraw_shadow.library import dependency_levels, files_using, open_parts, subfile_index, title
-from ldraw_shadow.rules import plate_underside
+from ldraw_shadow.library import dependency_levels, descendants, files_using, open_parts, subfile_index, title
+from ldraw_shadow.rules import narrow_underside, plate_underside
 from ldraw_shadow.shadow_file import pack, render, write
 
 # Each rule, with the primitive a file must use (directly or through subfiles) for the rule to apply.
-RULES = {plate_underside: "stud4.dat"}
+RULES = {plate_underside: "stud4.dat", narrow_underside: "stud3.dat"}
 WORKERS = 8  # measured 3.3x faster on 4 performance + 6 efficiency cores; 10 is no faster
 CHUNK = 20  # most codes per task; neighbours share subparts, so a worker reuses its cache
 
@@ -68,16 +68,32 @@ def generate(parts, code, work, *, today=None, faces=None):
     return Outcome(code, "covered" if authored else "missing")
 
 
-def candidates(ldraw_dir):
+def candidates(ldraw_dir, shadow_dir):
     """Subpart and part codes some rule may apply to, in dependency levels.
 
-    Only files that use a primitive some rule needs can match. Each level only
-    uses files of earlier levels, so running them in order lets every file see
-    the shadow files just written for the subparts and parts it uses.
+    Only files that use a primitive some rule needs can match. Files used by a
+    part whose own shadow file has receptacles are left out: a file for them would
+    give that part a second set. Each level only uses files of earlier levels, so
+    running them in order lets every file see the shadow files just written for
+    the subparts and parts it uses.
     """
     index = subfile_index(ldraw_dir)
     keys = {k for k in set().union(*(files_using(index, p) for p in set(RULES.values()))) if k.startswith("parts/")}
+    keys -= descendants(index, _with_own_receptacles(shadow_dir))
     return [[key.removeprefix("parts/").removesuffix(".dat") for key in level] for level in dependency_levels(index, keys)]
+
+
+def _with_own_receptacles(shadow_dir):
+    """Library keys of the shadow files that hold receptacles themselves (includes resolved)."""
+    shadow_dir = Path(shadow_dir)
+    library = LDCadShadowLibrary(shadow_dir)
+    return {
+        path.relative_to(shadow_dir).as_posix().lower()
+        for path in (shadow_dir / "parts").rglob("*.dat")
+        if receptacle_positions(
+            parse_ldcad_text(path.stem, path.read_text(encoding="utf-8", errors="replace"), connection_shadows=[library]).features
+        )
+    }
 
 
 def generate_all(ldraw_dir, work, *, levels, today=None, workers=WORKERS):

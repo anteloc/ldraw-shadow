@@ -77,6 +77,17 @@ def files_using(index, primitive):
     return {key for key in index if uses(key)}
 
 
+def descendants(index, keys):
+    """Every file the ``keys`` use, directly or through other subfiles."""
+    found, todo = set(), list(keys)
+    while todo:
+        for ref in index.get(todo.pop(), ()):
+            if (child := resolve(index, ref)) and child not in found:
+                found.add(child)
+                todo.append(child)
+    return found
+
+
 def dependency_levels(index, keys):
     """``keys`` grouped so each group only uses keys of earlier groups, as subfiles.
 

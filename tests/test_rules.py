@@ -4,7 +4,7 @@ from ldraw.connection_types import METADATA_SOURCES
 
 from ldraw_shadow.footprint import Faces
 from ldraw_shadow.generator import receptacle_positions
-from ldraw_shadow.rules import plate_underside
+from ldraw_shadow.rules import narrow_underside, plate_underside
 
 
 @pytest.fixture(scope="module")
@@ -67,3 +67,24 @@ def test_tile_4x4_without_face(parts, faces):
 )
 def test_declines_parts_it_does_not_explain(parts, faces, code):
     assert plate_underside(parts.geometry(code), faces) is None
+
+
+@pytest.mark.parametrize("code", ["3623", "3710", "3666", "3460", "s/6636s01"])  # 1 x 3, 4, 6, 8 plates, 1 x 6 tile
+def test_narrow_underside_reproduces_official_one_wide_shadows(parts, faces, official_shadow, code):
+    assert narrow_underside(parts.geometry(code), faces) == official_snap_lines(official_shadow, code)
+
+
+def test_narrow_underside_covers_a_printed_variant_like_its_base_part(parts, faces, official_shadow):
+    assert narrow_underside(parts.geometry("3710py0"), faces) == official_snap_lines(official_shadow, "3710")
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "3020",  # 2 wide: open tubes, for plate_underside
+        "3010",  # brick 1 x 4: 24 LDU body
+        "3024",  # plate 1 x 1: no pins
+    ],
+)
+def test_narrow_underside_declines_parts_it_does_not_explain(parts, faces, code):
+    assert narrow_underside(parts.geometry(code), faces) is None

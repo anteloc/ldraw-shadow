@@ -32,16 +32,48 @@ def plate_underside(geometry, faces):
     if len({(_round(t.position.x) % STUD_PITCH, _round(t.position.z) % STUD_PITCH) for t in tubes}) != 1:
         return None  # tubes turned or shifted off one stud grid
 
-    outline = faces.footprint(geometry.code)
-    ceiling = faces.footprint(geometry.code, y=CEILING)
-    cells = {
+    cells = _fitting(faces, geometry.code, _sockets(tubes))
+    return _receptacle_lines(cells, PLATE_HEIGHT) if cells else None
+
+
+def narrow_underside(geometry, faces):
+    """Stud receptacles under a 1-wide plate or tile, as the official 1 x N shadows have them.
+
+    A 1-wide underside holds studs between solid pins (``stud3``) on the borders of
+    its cells. With a pin on every border and a stud fitting in every cell, each
+    cell gets a square receptacle (``S 6 4``). Declines rows along Z.
+    """
+    box, pins = geometry.bounds, geometry.receptacles
+    if box is None or not pins or any(pin.name != "stud3" for pin in pins):
+        return None
+    if (_round(box.min.y), _round(box.max.y)) not in ((0, PLATE_HEIGHT), (-STUD_HEIGHT, PLATE_HEIGHT)):
+        return None
+    length, width = _round(box.size.x), _round(box.size.z)
+    if width != STUD_PITCH or length % STUD_PITCH:
+        return None
+
+    count = int(length // STUD_PITCH)
+    cx, cz = _round((box.min.x + box.max.x) / 2), _round((box.min.z + box.max.z) / 2)
+    cells = [(_round(cx + (i - (count - 1) / 2) * STUD_PITCH), cz) for i in range(count)]
+    borders = {(_round((a + b) / 2), cz) for (a, _), (b, _) in zip(cells, cells[1:])}
+    if {(_round(pin.position.x), _round(pin.position.z)) for pin in pins} != borders:
+        return None
+    if _fitting(faces, geometry.code, cells) != set(cells):
+        return None
+    pos = " ".join(_number(v) for v in (cx, PLATE_HEIGHT, cz))
+    return [f"0 !LDCAD SNAP_CYL [gender=F] [caps=one] [secs=S 6 4] [pos={pos}] [grid=C {count} 1 {STUD_PITCH} 0]"]
+
+
+def _fitting(faces, code, cells):
+    """The cells a stud fits in: its circle under the cavity ceiling, and a wall around it inside the outline."""
+    outline, ceiling = faces.footprint(code), faces.footprint(code, y=CEILING)
+    return {
         (x, z)
-        for x, z in _sockets(tubes)
+        for x, z in cells
         if outline.covers(_circle(x, z, STUD_RADIUS + WALL)).all()
         # Edge cells touch the inner wall exactly, so test a hair inside the stud's circle.
         and ceiling.covers(_circle(x, z, STUD_RADIUS - 0.1)).all()
     }
-    return _receptacle_lines(cells, PLATE_HEIGHT) if cells else None
 
 
 def _sockets(tubes):

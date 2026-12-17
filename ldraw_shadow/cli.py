@@ -39,7 +39,7 @@ def _generate(ldraw, work, codes):
 
 def _generate_all(ldraw, work):
     start = time.monotonic()
-    report = generate_all(ldraw, work, levels=candidates(ldraw))
+    report = generate_all(ldraw, work, levels=candidates(ldraw, work))
     for outcome in report.outcomes:
         if outcome.status in {"written", "kept", "error"}:
             print(_line(outcome))
