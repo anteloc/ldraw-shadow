@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "iskillz": {
+      "commit": "c231e6b260e6b2d33847e3c04189f36823bd1e5b",
+      "computedHash": "4d26be05d8227765610601da11b1813ed499fac1f507af812c306b1a97a75cd5",
+      "skillPath": "skills/iskillz/SKILL.md",
+      "source": "anteloc/iskillz",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
