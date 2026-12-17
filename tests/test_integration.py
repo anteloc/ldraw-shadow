@@ -5,7 +5,7 @@ from datetime import date
 import pytest
 from ldraw import ConnectionKind, ConnectionRole, ConnectionSource, connection_residual, inspect_model, load_model
 
-from ldraw_shadow.cli import generate
+from ldraw_shadow.generator import generate
 from ldraw_shadow.library import open_parts
 from ldraw_shadow.shadow_file import work_copy
 

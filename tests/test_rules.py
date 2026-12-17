@@ -18,6 +18,8 @@ def test_reproduces_official_tile_underside_shadows(parts, official_shadow, code
     [
         "s/48288s01",  # tubes only near the edges: official shadow is perimeter rows only
         "s/3001s01",  # brick: top studs and 24 LDU tall
+        "22385",  # angled end: official shadow keeps 4 of the 6 cells of its bounding box
+        "s/5520s01",  # rounded end: not a rectangle either
     ],
 )
 def test_declines_parts_it_does_not_fully_explain(parts, code):

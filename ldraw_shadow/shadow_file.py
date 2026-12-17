@@ -1,6 +1,7 @@
 """Write shadow files the way the official LDCad shadow library lays them out."""
 
 import shutil
+import zipfile
 from importlib.metadata import version
 from pathlib import Path
 
@@ -30,6 +31,20 @@ def work_copy(official, work):
     if not work.exists():
         shutil.copytree(official, work)
     return work
+
+
+def pack(work):
+    """Zip the working copy into the ``.csl`` beside it, the form LDCad loads fastest.
+
+    pyldraw3 also reads it far faster than a folder: it looks names up in the
+    archive's index instead of scanning directories for every missing file.
+    """
+    work = Path(work)
+    csl = work.with_name(work.name + ".csl")
+    with zipfile.ZipFile(csl, "w", zipfile.ZIP_DEFLATED) as archive:
+        for path in sorted(p for p in work.rglob("*") if p.is_file()):
+            archive.write(path, path.relative_to(work).as_posix())
+    return csl
 
 
 def write(work, code, text):

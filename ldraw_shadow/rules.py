@@ -14,8 +14,9 @@ def tile_underside(geometry):
     Matches the official "~Tile N x M without Top" subparts: an 8 LDU tall box
     whose underside holds open stud tubes (``stud4``). A stud fits in each cell
     that has a tube on one of its diagonal corners, so the receptacles are the
-    tubes' diagonal neighbours inside the footprint. Returns ``None`` unless they
-    fill the whole footprint grid; partial layouts need a rule of their own.
+    tubes' diagonal neighbours inside the footprint. Returns ``None`` unless the
+    footprint is a rectangle and they fill its whole grid; angled or rounded ends
+    and partial layouts need a rule of their own.
     """
     box = geometry.bounds
     tubes = geometry.receptacles
@@ -26,7 +27,7 @@ def tile_underside(geometry):
 
     size = box.size
     nx, nz = _studs(size.x), _studs(size.z)
-    if _round(size.y) != PLATE_HEIGHT or nx < 2 or nz < 2:
+    if _round(size.y) != PLATE_HEIGHT or nx < 2 or nz < 2 or not _rectangular(geometry):
         return None
 
     cx, cz = _round((box.min.x + box.max.x) / 2), _round((box.min.z + box.max.z) / 2)
@@ -50,6 +51,16 @@ def tile_underside(geometry):
     return [
         f"0 !LDCAD SNAP_CYL [gender=F] [caps=one] [secs=R 6 4] [pos={pos}] [grid=C {nx} C {nz} {STUD_PITCH} {STUD_PITCH}]"
     ]
+
+
+def _rectangular(geometry):
+    """True when the part has geometry at all four XZ corners of its bounding box."""
+    box = geometry.bounds
+    corners = [(x, z) for x in (box.min.x, box.max.x) for z in (box.min.z, box.max.z)]
+    return all(
+        any(abs(p.x - x) < 0.01 and abs(p.z - z) < 0.01 for p in geometry.points)
+        for x, z in corners
+    )
 
 
 def _studs(length):

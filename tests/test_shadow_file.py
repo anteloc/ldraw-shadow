@@ -1,8 +1,9 @@
+import zipfile
 from datetime import date
 
 import pytest
 
-from ldraw_shadow.shadow_file import render, work_copy, write
+from ldraw_shadow.shadow_file import pack, render, work_copy, write
 
 SNAP = "0 !LDCAD SNAP_CYL [gender=F] [caps=one] [secs=R 6 4] [pos=0 8 0] [grid=C 4 C 4 20 20]"
 
@@ -57,3 +58,16 @@ def test_write_never_overwrites_a_shadow_file(tmp_path):
     with pytest.raises(FileExistsError):
         write(tmp_path, "s/1751s01", "second")
     assert (tmp_path / "parts" / "s" / "1751s01.dat").read_text() == "first"
+
+
+def test_pack_writes_the_working_copy_as_a_csl_beside_it(tmp_path):
+    work = tmp_path / "offLibShadow"
+    write(work, "s/1751s01", "text")
+    write(work, "3031", "plate")
+
+    csl = pack(work)
+
+    assert csl == tmp_path / "offLibShadow.csl"
+    with zipfile.ZipFile(csl) as archive:
+        assert sorted(archive.namelist()) == ["parts/3031.dat", "parts/s/1751s01.dat"]
+        assert archive.read("parts/s/1751s01.dat") == b"text"

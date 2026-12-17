@@ -1,9 +1,11 @@
+import zipfile
+
 from ldraw_shadow.cli import main
 
 
-def run(capsys, ldraw_dir, official_shadow, work, code):
-    status = main(["generate", code, "--ldraw", str(ldraw_dir), "--shadow", str(official_shadow), "--work", str(work)])
-    return status, capsys.readouterr()
+def run(capsys, ldraw_dir, official_shadow, work, *args):
+    status = main(["generate", *args, "--ldraw", str(ldraw_dir), "--shadow", str(official_shadow), "--work", str(work)])
+    return status, capsys.readouterr().out
 
 
 def test_generate_writes_the_shadow_file_into_the_working_copy(capsys, ldraw_dir, official_shadow, tmp_path):
@@ -13,25 +15,29 @@ def test_generate_writes_the_shadow_file_into_the_working_copy(capsys, ldraw_dir
 
     path = work / "parts" / "s" / "1751s01.dat"
     assert status == 0
-    assert out.out.strip() == str(path)
+    assert out == f"written: s/1751s01 -> {path}\n"
     assert path.read_text().splitlines()[-1] == (
         "0 !LDCAD SNAP_CYL [gender=F] [caps=one] [secs=R 6 4] [pos=0 8 0] [grid=C 4 C 4 20 20]"
     )
     assert (work / "parts" / "3031.dat").exists()  # merged with the official library
+    with zipfile.ZipFile(tmp_path / "offLibShadow.csl") as csl:  # packed for LDCad
+        assert csl.read("parts/s/1751s01.dat") == path.read_bytes()
 
 
-def test_generate_refuses_to_overwrite(capsys, ldraw_dir, official_shadow, tmp_path):
+def test_rerun_confirms_the_file_and_leaves_it_alone(capsys, ldraw_dir, official_shadow, tmp_path):
     work = tmp_path / "offLibShadow"
     run(capsys, ldraw_dir, official_shadow, work, "s/1751s01")
+    before = (work / "parts" / "s" / "1751s01.dat").read_bytes()
 
     status, out = run(capsys, ldraw_dir, official_shadow, work, "s/1751s01")
 
+    assert status == 0
+    assert out == "agrees: s/1751s01\n"
+    assert (work / "parts" / "s" / "1751s01.dat").read_bytes() == before
+
+
+def test_generate_fails_for_parts_no_rule_explains(capsys, ldraw_dir, official_shadow, tmp_path):
+    status, out = run(capsys, ldraw_dir, official_shadow, tmp_path / "offLibShadow", "s/1751s01", "3005")
+
     assert status == 1
-    assert "already exists" in out.err
-
-
-def test_generate_reports_parts_no_rule_explains(capsys, ldraw_dir, official_shadow, tmp_path):
-    status, out = run(capsys, ldraw_dir, official_shadow, tmp_path / "offLibShadow", "3005")
-
-    assert status == 1
-    assert "no rule matched 3005" in out.err
+    assert out.splitlines()[-1] == "no rule: 3005"
