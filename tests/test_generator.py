@@ -22,7 +22,7 @@ def test_writes_a_shadow_file_when_nothing_covers_the_part(ldraw_dir, work):
     outcome = generate_in(ldraw_dir, work, "s/1751s01")
 
     assert outcome.status == "written"
-    assert outcome.rule == "tile_underside"
+    assert outcome.rule == "plate_underside"
     assert outcome.path == work / "parts" / "s" / "1751s01.dat"
 
 
@@ -48,6 +48,20 @@ def test_partial_when_the_rule_misses_official_receptacles(ldraw_dir, work):
     # Plate 3 x 2 with Hole: the rule puts 4 receptacles under the studs; the official data also has
     # the stud-sized through-hole, an R 6 8 cylinder that pyldraw3 calls a pin hole.
     assert generate_in(ldraw_dir, work, "3176").status == "partial"
+
+
+def test_adds_the_receptacles_a_part_does_not_inherit(ldraw_dir, work):
+    # Plate 5 x 5 Round Quarter with 2 x 2 Cutout: two copies of s/8008s01 plus a tube of its own,
+    # which makes one more cell on the seam between the halves.
+    generate_in(ldraw_dir, work, "s/8008s01")
+
+    outcome = generate_in(ldraw_dir, work, "8008")
+
+    assert outcome.status == "written"
+    assert [line for line in outcome.path.read_text().splitlines() if "!LDCAD" in line] == [
+        "0 !LDCAD SNAP_CYL [gender=F] [caps=one] [secs=R 6 4] [pos=50 8 -50]"
+    ]
+    assert generate_in(ldraw_dir, work, "8008").status == "agrees"
 
 
 def test_disagrees_with_receptacles_that_differ_from_the_rule(ldraw_dir, work):

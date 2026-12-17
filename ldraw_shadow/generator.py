@@ -11,12 +11,13 @@ from ldraw.connection_types import METADATA_SOURCES, ConnectionRole, Cylindrical
 from ldraw.errors import PartError
 from ldraw.part_geometry import clear_part_geometry_cache
 
+from ldraw_shadow.footprint import Faces
 from ldraw_shadow.library import dependency_levels, files_using, open_parts, subfile_index, title
-from ldraw_shadow.rules import plate_underside, tile_underside
+from ldraw_shadow.rules import plate_underside, receptacle_lines
 from ldraw_shadow.shadow_file import pack, render, write
 
 # Each rule, with the primitive a file must use (directly or through subfiles) for the rule to apply.
-RULES = {tile_underside: "stud4.dat", plate_underside: "stud4.dat"}
+RULES = {plate_underside: "stud4.dat"}
 WORKERS = 8  # measured 3.3x faster on 4 performance + 6 efficiency cores; 10 is no faster
 CHUNK = 20  # most codes per task; neighbours share subparts, so a worker reuses its cache
 
@@ -25,11 +26,12 @@ CHUNK = 20  # most codes per task; neighbours share subparts, so a worker reuses
 class Outcome:
     """What happened to one part.
 
-    ``status`` is one of: ``written`` (new shadow file); ``agrees``, ``partial``
-    or ``disagrees`` when the part already has authored receptacles, own or
-    inherited (the rule proposes exactly them, only some of them, or some that
-    are not there); ``kept`` (an existing shadow file without them is left
-    alone); ``no rule``; ``error``.
+    ``status`` is one of: ``written`` (new shadow file, holding only what the part
+    does not inherit); ``agrees``, ``partial`` or ``disagrees`` when the part
+    already has authored receptacles, own or inherited (the rule proposes exactly
+    them, only some of them, or some that are not there and cannot be added
+    because the part has its own shadow file); ``kept`` (an existing shadow file
+    without them is left alone); ``no rule``; ``error``.
     """
 
     code: str
@@ -45,24 +47,29 @@ class Report:
     inheriting: list[str] = field(default_factory=list)  # files covered through generated files they use
 
 
-def generate(parts, code, work, *, today=None):
+def generate(parts, code, work, *, today=None, faces=None):
     try:
         geometry = parts.geometry(code)
     except PartError as error:
         return Outcome(code, "error", detail=str(error))
+    faces = faces or Faces(parts)
     for rule in RULES:
-        if (snap_lines := rule(geometry)) is None:
+        if (snap_lines := rule(geometry, faces)) is None:
             continue
-        if authored := _receptacles(f for f in geometry.connections if f.source in METADATA_SOURCES):
-            proposed = _receptacles(parse_ldcad_text(code, "\n".join(snap_lines)).features)
+        authored = receptacle_positions(f for f in geometry.connections if f.source in METADATA_SOURCES)
+        proposed = receptacle_positions(parse_ldcad_text(code, "\n".join(snap_lines)).features)
+        if authored and not authored < proposed:
             status = "agrees" if proposed == authored else "partial" if proposed < authored else "disagrees"
             return Outcome(code, status, rule.__name__)
-        description = title(parts.library_root / "parts" / f"{code}.dat")
-        text = render(code, description, snap_lines, rule=rule.__name__, today=today or date.today())
+        if authored:
+            # It inherits only some of them: add the cells only this file sees, such as
+            # a tube of its own on the seam between two halves it is built from.
+            snap_lines = receptacle_lines(proposed - authored)
+        text = render(code, title(parts.library_root / "parts" / f"{code}.dat"), snap_lines, rule=rule.__name__, today=today or date.today())
         try:
             path = write(work, code, text)
-        except FileExistsError:
-            return Outcome(code, "kept", rule.__name__)
+        except FileExistsError:  # its own shadow file: leave it alone
+            return Outcome(code, "disagrees" if authored else "kept", rule.__name__)
         return Outcome(code, "written", rule.__name__, path)
     return Outcome(code, "no rule")
 
@@ -121,10 +128,11 @@ def _work_on(level, codes):
     global _worker  # noqa: PLW0603 - one library per worker process
     if _worker is None or _worker.number != level.number:
         # A new level brings a new .csl holding the files written so far.
-        _worker = SimpleNamespace(number=level.number, parts=open_parts(level.ldraw_dir, shadows=[level.csl]), done=0)
+        parts = open_parts(level.ldraw_dir, shadows=[level.csl])
+        _worker = SimpleNamespace(number=level.number, parts=parts, faces=Faces(parts), done=0)
     results = []
     for code in codes:
-        outcome = generate(_worker.parts, code, level.work, today=level.today)
+        outcome = generate(_worker.parts, code, level.work, today=level.today, faces=_worker.faces)
         inherits = bool(level.written) and outcome.status != "error" and _inherits(_worker.parts.geometry(code), level.written)
         results.append((outcome, inherits))
         _worker.done += 1
@@ -132,10 +140,11 @@ def _work_on(level, codes):
             # pyldraw3 keeps every expanded geometry. Clearing every 50 parts bounds each worker's memory;
             # every 200 let heavy parts (train bases, baseplates) push 8 workers into swapping.
             clear_part_geometry_cache(_worker.parts)
+            _worker.faces = Faces(_worker.parts)
     return results
 
 
-def _receptacles(features):
+def receptacle_positions(features):
     """Positions of stud-sized female cylinders: round or square, radius 6, not centered.
 
     Judged by shape, not by pyldraw3's kind: it files brick undersides and stud-sized

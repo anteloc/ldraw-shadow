@@ -1,70 +1,47 @@
-"""Rules that infer LDCad snap metas from a part's pyldraw3 geometry.
+"""Rules that infer LDCad snap metas from a part's geometry.
 
-Each rule takes a ``PartGeometry`` and returns the ``0 !LDCAD SNAP_*`` lines
-for the shadow file, or ``None`` when it cannot explain the part completely.
+Each rule takes the part's pyldraw3 ``PartGeometry`` and its ``Faces`` and
+returns the ``0 !LDCAD SNAP_*`` lines for the shadow file, or ``None`` when it
+cannot explain the part.
 """
 
+import math
+
 STUD_PITCH = 20
-PLATE_HEIGHT = 8
+STUD_RADIUS = 6
 STUD_HEIGHT = 4
+PLATE_HEIGHT = 8  # body of a plate or tile
+CEILING = 4  # underside of the 4 LDU top: the roof of the cavity studs enter
+WALL = 2  # outline needed around a stud's circle to hold it
 
 
-def tile_underside(geometry):
-    """Stud receptacles under a studless, plate-high tile.
+def plate_underside(geometry, faces):
+    """Stud receptacles under a plate or tile, in the cells around its open stud tubes.
 
-    Matches the official "~Tile N x M without Top" subparts: an 8 LDU tall box
-    whose underside holds open stud tubes (``stud4``). A stud fits in each cell
-    that has a tube on one of its diagonal corners, so the receptacles are the
-    tubes' diagonal neighbours inside the footprint. Returns ``None`` unless the
-    footprint is a rectangle and they fill its whole grid; angled or rounded ends
-    and partial layouts need a rule of their own.
+    Each open tube (``stud4``) holds a stud in the four cells diagonal to it. A
+    cell counts when a stud fits there: its circle lies under the cavity ceiling
+    and, with a wall around it, inside the part's outline. That follows angled,
+    rounded and notched outlines as the official shadows do. Declines other tube
+    or primitive kinds, other heights, and tubes off one common stud grid.
     """
-    box = geometry.bounds
-    tubes = geometry.receptacles
-    if box is None or geometry.top_studs or not tubes:
+    box, tubes = geometry.bounds, geometry.receptacles
+    if box is None or not tubes or any(tube.name != "stud4" for tube in tubes):
         return None
-    if any(tube.name != "stud4" for tube in tubes):
+    if (_round(box.min.y), _round(box.max.y)) not in ((0, PLATE_HEIGHT), (-STUD_HEIGHT, PLATE_HEIGHT)):
         return None
+    if len({(_round(t.position.x) % STUD_PITCH, _round(t.position.z) % STUD_PITCH) for t in tubes}) != 1:
+        return None  # tubes turned or shifted off one stud grid
 
-    size = box.size
-    nx, nz = _studs(size.x), _studs(size.z)
-    if _round(size.y) != PLATE_HEIGHT or nx < 2 or nz < 2 or not _rectangular(geometry):
-        return None
-
-    cx, cz = _round((box.min.x + box.max.x) / 2), _round((box.min.z + box.max.z) / 2)
-    reach_x, reach_z = (nx - 1) * STUD_PITCH / 2, (nz - 1) * STUD_PITCH / 2
-    inside = {(x, z) for x, z in _sockets(tubes) if abs(x - cx) <= reach_x and abs(z - cz) <= reach_z}
-    grid = {
-        (_round(cx - reach_x + i * STUD_PITCH), _round(cz - reach_z + k * STUD_PITCH))
-        for i in range(nx)
-        for k in range(nz)
+    outline = faces.footprint(geometry.code)
+    ceiling = faces.footprint(geometry.code, y=CEILING)
+    cells = {
+        (x, z)
+        for x, z in _sockets(tubes)
+        if outline.covers(_circle(x, z, STUD_RADIUS + WALL)).all()
+        # Edge cells touch the inner wall exactly, so test a hair inside the stud's circle.
+        and ceiling.covers(_circle(x, z, STUD_RADIUS - 0.1)).all()
     }
-    if inside != grid:
-        return None
-    return _receptacle_lines(inside, box.max.y)
-
-
-def plate_underside(geometry):
-    """Stud receptacles under a plate, one under each top stud.
-
-    The official plate shadows put a receptacle under every top stud. A plate
-    is accepted only when its underside says the same: the cells diagonal to
-    its open stud tubes (``stud4``) are exactly the cells under its studs. That
-    follows L shapes, notches and rounded outlines, and declines jumpers,
-    studless edges and parts with other receptacle primitives, such as holes.
-    """
-    box = geometry.bounds
-    studs, tubes = geometry.top_studs, geometry.receptacles
-    if box is None or not studs or not tubes or any(tube.name != "stud4" for tube in tubes):
-        return None
-    if (_round(box.min.y), _round(box.max.y)) != (-STUD_HEIGHT, PLATE_HEIGHT):
-        return None
-    if any(_round(stud.position.y) != 0 for stud in studs):
-        return None
-    cells = {(_round(stud.position.x), _round(stud.position.z)) for stud in studs}
-    if cells != _sockets(tubes):
-        return None
-    return _receptacle_lines(cells, box.max.y)
+    return _receptacle_lines(cells, PLATE_HEIGHT) if cells else None
 
 
 def _sockets(tubes):
@@ -78,11 +55,22 @@ def _sockets(tubes):
     }
 
 
+def _circle(x, z, radius):
+    """The centre and eight points around a circle at (x, z)."""
+    return [(x, z)] + [(x + radius * math.cos(i * math.pi / 4), z + radius * math.sin(i * math.pi / 4)) for i in range(8)]
+
+
+def receptacle_lines(positions):
+    """SNAP_CYL lines for stud receptacles at (x, y, z) ``positions``."""
+    levels = sorted({y for _, y, _ in positions})
+    return [line for y in levels for line in _receptacle_lines({(x, z) for x, at, z in positions if at == y}, y)]
+
+
 def _receptacle_lines(cells, y):
     """SNAP_CYL lines for receptacles at ``cells`` (x, z): one grid for a full rectangle, else one per row run."""
     xs, zs = sorted({x for x, _ in cells}), sorted({z for _, z in cells})
     if cells == {(x, z) for x in xs for z in zs} and _evenly_spaced(xs) and _evenly_spaced(zs):
-        grid = f"C {len(xs)} C {len(zs)} {STUD_PITCH} {STUD_PITCH}"
+        grid = f"C {len(xs)} C {len(zs)} {STUD_PITCH} {STUD_PITCH}" if len(cells) > 1 else None
         return [_receptacle(_middle(xs), y, _middle(zs), grid)]
     lines = []
     for z in zs:
@@ -115,22 +103,6 @@ def _evenly_spaced(values):
 
 def _middle(values):
     return (values[0] + values[-1]) / 2
-
-
-def _rectangular(geometry):
-    """True when the part has geometry at all four XZ corners of its bounding box."""
-    box = geometry.bounds
-    corners = [(x, z) for x in (box.min.x, box.max.x) for z in (box.min.z, box.max.z)]
-    return all(
-        any(abs(p.x - x) < 0.01 and abs(p.z - z) < 0.01 for p in geometry.points)
-        for x, z in corners
-    )
-
-
-def _studs(length):
-    """Whole studs along ``length``, or 0 when it is off the stud pitch."""
-    count = _round(length) / STUD_PITCH
-    return int(count) if count.is_integer() else 0
 
 
 def _round(value):
