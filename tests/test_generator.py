@@ -40,6 +40,16 @@ def test_agrees_with_receptacles_inherited_from_a_generated_subpart(ldraw_dir, w
     assert not (work / "parts" / "1751.dat").exists()
 
 
+def test_agrees_with_an_official_plate(ldraw_dir, work):
+    assert generate_in(ldraw_dir, work, "3020").status == "agrees"
+
+
+def test_partial_when_the_rule_misses_official_receptacles(ldraw_dir, work):
+    # Plate 3 x 2 with Hole: the rule puts 4 receptacles under the studs; the official data also has
+    # the stud-sized through-hole, an R 6 8 cylinder that pyldraw3 calls a pin hole.
+    assert generate_in(ldraw_dir, work, "3176").status == "partial"
+
+
 def test_disagrees_with_receptacles_that_differ_from_the_rule(ldraw_dir, work):
     snap = "0 !LDCAD SNAP_CYL [gender=F] [caps=one] [secs=R 6 4] [pos=0 8 0] [grid=C 2 C 2 20 20]\r\n"
     (work / "parts" / "s" / "1751s01.dat").write_text(snap)
@@ -58,8 +68,8 @@ def test_reports_parts_no_rule_explains(ldraw_dir, work):
     assert generate_in(ldraw_dir, work, "3005").status == "no rule"
 
 
-def test_generate_all_does_subparts_first_and_counts_inheriting_parts(ldraw_dir, work):
-    report = generate_all(ldraw_dir, work, subparts=["s/1751s01"], parts=["1751", "3005"], today=TODAY)
+def test_generate_all_runs_levels_in_order_and_counts_inheriting_files(ldraw_dir, work):
+    report = generate_all(ldraw_dir, work, levels=[["s/1751s01"], ["1751", "3005"]], today=TODAY)
 
     assert [(o.code, o.status) for o in report.outcomes] == [
         ("s/1751s01", "written"),
@@ -69,10 +79,11 @@ def test_generate_all_does_subparts_first_and_counts_inheriting_parts(ldraw_dir,
     assert report.inheriting == ["1751"]
 
 
-def test_candidates_are_the_files_that_use_a_primitive_some_rule_needs(ldraw_dir):
-    subparts, parts = candidates(ldraw_dir)
+def test_candidates_come_in_dependency_levels(ldraw_dir):
+    level = {code: i for i, codes in enumerate(candidates(ldraw_dir)) for code in codes}
 
-    assert {"s/1751s01", "s/87079s01"} <= set(subparts)
-    assert {"1751", "3031", "3001"} <= set(parts)  # 3001 through s/3001s01
-    assert not {"3005", "3024"} & set(parts)  # no open stud tubes anywhere in their tree
-    assert not any(code.startswith("s/") for code in parts)
+    assert level["s/1751s01"] == 0 and level["1751"] == 1  # a part runs after the subpart it uses
+    assert level["s/1746s02"] < level["s/1746s01"]  # ... a subpart after a subpart it uses
+    assert level["10040"] < level["10040c01"] < level["10039"]  # ... and a part after parts it uses
+    assert {"s/87079s01", "3031"} <= set(level)
+    assert not {"3005", "3024"} & set(level)  # no open stud tubes anywhere in their tree

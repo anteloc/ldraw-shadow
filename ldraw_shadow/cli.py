@@ -16,7 +16,7 @@ def main(argv=None):
     gen = commands.add_parser("generate", help="generate shadow files for parts and subparts")
     target = gen.add_mutually_exclusive_group(required=True)
     target.add_argument("codes", nargs="*", default=[], metavar="CODE", help="part codes, e.g. 3001 or s/1751s01")
-    target.add_argument("--all", action="store_true", help="every subpart, then every part, of the library")
+    target.add_argument("--all", action="store_true", help="every part and subpart a rule may apply to")
     gen.add_argument("--ldraw", default="data/ldraw", help="official LDraw library (read only)")
     gen.add_argument("--shadow", default="data/offLibShadow", help="official shadow library (read only)")
     gen.add_argument("--work", default="work/offLibShadow", help="working copy that receives new files")
@@ -38,14 +38,13 @@ def _generate(ldraw, work, codes):
 
 def _generate_all(ldraw, work):
     start = time.monotonic()
-    subparts, parts = candidates(ldraw)
-    report = generate_all(ldraw, work, subparts=subparts, parts=parts)
+    report = generate_all(ldraw, work, levels=candidates(ldraw))
     for outcome in report.outcomes:
         if outcome.status not in {"no rule", "agrees"}:
             print(_line(outcome))
     counts = Counter(o.status for o in report.outcomes)
     print(", ".join(f"{count} {status}" for status, count in sorted(counts.items())))
-    print(f"{len(report.inheriting)} parts inherit receptacles from generated subparts")
+    print(f"{len(report.inheriting)} files inherit receptacles from generated files")
     print(f"{len(report.outcomes)} candidate files in {time.monotonic() - start:.0f} s")
     return 1 if counts["disagrees"] else 0
 

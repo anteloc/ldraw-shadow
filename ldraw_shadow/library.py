@@ -71,12 +71,32 @@ def files_using(index, primitive):
     def uses(key):
         if key not in known:
             known[key] = False  # guards against reference cycles
-            known[key] = any(ref == primitive or uses(_resolve(index, ref)) for ref in index.get(key, ()))
+            known[key] = any(ref == primitive or uses(resolve(index, ref)) for ref in index.get(key, ()))
         return known[key]
 
     return {key for key in index if uses(key)}
 
 
-def _resolve(index, reference):
+def dependency_levels(index, keys):
+    """``keys`` grouped so each group only uses keys of earlier groups, as subfiles.
+
+    Level 0 uses none of the other keys; level n uses some of level n - 1.
+    """
+    depth = {}
+
+    def level(key):
+        if key not in depth:
+            depth[key] = 0  # guards against reference cycles
+            children = {child for ref in index.get(key, ()) if (child := resolve(index, ref)) in keys}
+            depth[key] = max((1 + level(child) for child in children), default=0)
+        return depth[key]
+
+    levels = {}
+    for key in sorted(keys):
+        levels.setdefault(level(key), []).append(key)
+    return [levels[n] for n in sorted(levels)]
+
+
+def resolve(index, reference):
     """Library key of a subfile reference: parts first, then primitives, as LDraw searches."""
     return next((key for base in ("parts", "p") if (key := f"{base}/{reference}") in index), None)

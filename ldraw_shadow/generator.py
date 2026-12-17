@@ -7,28 +7,29 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from ldraw.connection_metadata import parse_ldcad_text
-from ldraw.connection_types import METADATA_SOURCES, ConnectionKind
+from ldraw.connection_types import METADATA_SOURCES, ConnectionRole, CylindricalProfile, SectionShape
 from ldraw.errors import PartError
 from ldraw.part_geometry import clear_part_geometry_cache
 
-from ldraw_shadow.library import files_using, open_parts, subfile_index, title
-from ldraw_shadow.rules import tile_underside
+from ldraw_shadow.library import dependency_levels, files_using, open_parts, subfile_index, title
+from ldraw_shadow.rules import plate_underside, tile_underside
 from ldraw_shadow.shadow_file import pack, render, write
 
 # Each rule, with the primitive a file must use (directly or through subfiles) for the rule to apply.
-RULES = {tile_underside: "stud4.dat"}
+RULES = {tile_underside: "stud4.dat", plate_underside: "stud4.dat"}
 WORKERS = 8  # measured 3.3x faster on 4 performance + 6 efficiency cores; 10 is no faster
-CHUNK = 20  # codes per task: small enough to keep every worker busy until the end
+CHUNK = 20  # most codes per task; neighbours share subparts, so a worker reuses its cache
 
 
 @dataclass(frozen=True)
 class Outcome:
     """What happened to one part.
 
-    ``status`` is one of: ``written`` (new shadow file), ``agrees`` / ``disagrees``
-    (the part already has authored receptacles, own or inherited, and the rule
-    matches them or not), ``kept`` (an existing shadow file without them is left
-    alone), ``no rule`` or ``error``.
+    ``status`` is one of: ``written`` (new shadow file); ``agrees``, ``partial``
+    or ``disagrees`` when the part already has authored receptacles, own or
+    inherited (the rule proposes exactly them, only some of them, or some that
+    are not there); ``kept`` (an existing shadow file without them is left
+    alone); ``no rule``; ``error``.
     """
 
     code: str
@@ -41,7 +42,7 @@ class Outcome:
 @dataclass
 class Report:
     outcomes: list[Outcome] = field(default_factory=list)
-    inheriting: list[str] = field(default_factory=list)  # parts covered through generated subparts
+    inheriting: list[str] = field(default_factory=list)  # files covered through generated files they use
 
 
 def generate(parts, code, work, *, today=None):
@@ -54,7 +55,8 @@ def generate(parts, code, work, *, today=None):
             continue
         if authored := _receptacles(f for f in geometry.connections if f.source in METADATA_SOURCES):
             proposed = _receptacles(parse_ldcad_text(code, "\n".join(snap_lines)).features)
-            return Outcome(code, "agrees" if proposed == authored else "disagrees", rule.__name__)
+            status = "agrees" if proposed == authored else "partial" if proposed < authored else "disagrees"
+            return Outcome(code, status, rule.__name__)
         description = title(parts.library_root / "parts" / f"{code}.dat")
         text = render(code, description, snap_lines, rule=rule.__name__, today=today or date.today())
         try:
@@ -66,70 +68,87 @@ def generate(parts, code, work, *, today=None):
 
 
 def candidates(ldraw_dir):
-    """Subpart and part codes that use a primitive some rule needs; no rule applies to the rest."""
+    """Subpart and part codes some rule may apply to, in dependency levels.
+
+    Only files that use a primitive some rule needs can match. Each level only
+    uses files of earlier levels, so running them in order lets every file see
+    the shadow files just written for the subparts and parts it uses.
+    """
     index = subfile_index(ldraw_dir)
-    subparts, parts = [], []
-    for key in sorted(set().union(*(files_using(index, primitive) for primitive in set(RULES.values())))):
-        folder, _, name = key.rpartition("/")
-        if folder == "parts/s":
-            subparts.append(f"s/{name.removesuffix('.dat')}")
-        elif folder == "parts":
-            parts.append(name.removesuffix(".dat"))
-    return subparts, parts
+    keys = {k for k in set().union(*(files_using(index, p) for p in set(RULES.values()))) if k.startswith("parts/")}
+    return [[key.removeprefix("parts/").removesuffix(".dat") for key in level] for level in dependency_levels(index, keys)]
 
 
-def generate_all(ldraw_dir, work, *, subparts, parts, today=None, workers=WORKERS):
-    """Subparts first, then parts, so parents see the subpart files just written.
+def generate_all(ldraw_dir, work, *, levels, today=None, workers=WORKERS):
+    """Run each level of codes in turn, as ``candidates`` gives them.
 
-    Worker processes read the shadow library from a ``.csl`` packed from ``work``
-    before each pass, and write new files into ``work`` itself.
+    One pool of worker processes serves every level. Before each level the
+    working copy is packed into a ``.csl``, which the workers read (pyldraw3
+    reads it far faster than the folder); new files go into ``work`` itself.
     """
     report = Report()
-    for outcome, _ in _in_workers(ldraw_dir, work, subparts, today, frozenset(), workers):
-        report.outcomes.append(outcome)
-    written = frozenset(o.path.relative_to(work).as_posix() for o in report.outcomes if o.status == "written")
-    for outcome, inherits in _in_workers(ldraw_dir, work, parts, today, written, workers):
-        report.outcomes.append(outcome)
-        if inherits:
-            report.inheriting.append(outcome.code)
+    written = frozenset()
+    with ProcessPoolExecutor(workers) as pool:
+        for number, codes in enumerate(levels):
+            level = _Level(number, str(ldraw_dir), str(pack(work)), str(work), today, written)
+            size = max(1, min(CHUNK, len(codes) // (workers * 4)))  # small levels still spread over all workers
+            chunks = [codes[i : i + size] for i in range(0, len(codes), size)]
+            for results in pool.map(_work_on, [level] * len(chunks), chunks):
+                for outcome, inherits in results:
+                    report.outcomes.append(outcome)
+                    if inherits:
+                        report.inheriting.append(outcome.code)
+            written |= {o.path.relative_to(work).as_posix() for o in report.outcomes if o.status == "written"}
     return report
 
 
-def _in_workers(ldraw_dir, work, codes, today, written, workers):
-    if not codes:
-        return []
-    chunks = [codes[i : i + CHUNK] for i in range(0, len(codes), CHUNK)]
-    setup = (str(ldraw_dir), str(pack(work)), str(work), today, written)
-    with ProcessPoolExecutor(min(workers, len(chunks)), initializer=_start_worker, initargs=setup) as pool:
-        return [result for chunk in pool.map(_work_on, chunks) for result in chunk]
+@dataclass(frozen=True)
+class _Level:
+    """What a worker needs to process one level's codes."""
+
+    number: int
+    ldraw_dir: str
+    csl: str
+    work: str
+    today: date | None
+    written: frozenset
 
 
-_worker = None  # per-process state, set by _start_worker
+_worker = None  # per process: the library opened for the level being processed
 
 
-def _start_worker(ldraw_dir, csl, work, today, written):
+def _work_on(level, codes):
     global _worker  # noqa: PLW0603 - one library per worker process
-    _worker = SimpleNamespace(parts=open_parts(ldraw_dir, shadows=[csl]), work=work, today=today, written=written, done=0)
-
-
-def _work_on(codes):
+    if _worker is None or _worker.number != level.number:
+        # A new level brings a new .csl holding the files written so far.
+        _worker = SimpleNamespace(number=level.number, parts=open_parts(level.ldraw_dir, shadows=[level.csl]), done=0)
     results = []
     for code in codes:
-        outcome = generate(_worker.parts, code, _worker.work, today=_worker.today)
-        inherits = bool(_worker.written) and outcome.status != "error" and _inherits(_worker.parts.geometry(code), _worker.written)
+        outcome = generate(_worker.parts, code, level.work, today=level.today)
+        inherits = bool(level.written) and outcome.status != "error" and _inherits(_worker.parts.geometry(code), level.written)
         results.append((outcome, inherits))
         _worker.done += 1
-        if _worker.done % 200 == 0:
-            # pyldraw3 keeps every expanded geometry: clearing holds a worker near 0.5 GB at no speed cost.
+        if _worker.done % 50 == 0:
+            # pyldraw3 keeps every expanded geometry. Clearing every 50 parts bounds each worker's memory;
+            # every 200 let heavy parts (train bases, baseplates) push 8 workers into swapping.
             clear_part_geometry_cache(_worker.parts)
     return results
 
 
 def _receptacles(features):
+    """Positions of stud-sized female cylinders: round or square, radius 6, not centered.
+
+    Judged by shape, not by pyldraw3's kind: it files brick undersides and stud-sized
+    through-holes under pin holes.
+    """
     return {
         (round(f.position.x, 3), round(f.position.y, 3), round(f.position.z, 3))
         for f in features
-        if f.kind is ConnectionKind.STUD_RECEPTACLE
+        if f.role is ConnectionRole.FEMALE
+        and isinstance(f.profile, CylindricalProfile)
+        and not f.profile.centered
+        and f.profile.sections
+        and all(s.shape in (SectionShape.ROUND, SectionShape.SQUARE) and abs(s.radius - 6) < 1e-6 for s in f.profile.sections)
     }
 
 
