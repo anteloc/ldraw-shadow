@@ -6,8 +6,9 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from ldraw_shadow.generator import candidates, generate, generate_all
-from ldraw_shadow.library import open_parts, title
+from ldraw_shadow.coverage import write_coverage
+from ldraw_shadow.generator import candidates, generate_all, generate_selected
+from ldraw_shadow.library import title
 from ldraw_shadow.shadow_file import pack, work_copy
 
 
@@ -21,17 +22,24 @@ def main(argv=None):
     gen.add_argument("--ldraw", default="data/ldraw", help="official LDraw library (read only)")
     gen.add_argument("--shadow", default="data/offLibShadow", help="official shadow library (read only)")
     gen.add_argument("--work", default="work/offLibShadow", help="working copy that receives new files")
+    gen.add_argument("--models", type=Path, help="rank coverage by distinct LDraw models in this folder (with --all)")
     args = parser.parse_args(argv)
+    if args.models and not (args.all and args.models.is_dir()):
+        parser.error("--models requires --all and an existing directory")
+    for library in (args.shadow, args.ldraw):
+        if Path(args.work).resolve().is_relative_to(Path(library).resolve()):
+            parser.error("--work must be outside the read-only libraries")
 
     work = work_copy(args.shadow, args.work)
     status = _generate_all(args.ldraw, work) if args.all else _generate(args.ldraw, work, args.codes)
-    pack(work)  # keeps the .csl beside the working copy in step, ready for LDCad
+    csl = pack(work)
+    if args.models:
+        write_coverage(args.models, args.ldraw, csl, args.shadow)
     return status
 
 
 def _generate(ldraw, work, codes):
-    parts = open_parts(ldraw, shadows=[work])
-    outcomes = [generate(parts, code, work) for code in codes]
+    outcomes = list(generate_selected(ldraw, work, codes))
     for outcome in outcomes:
         print(_line(outcome))
     return 0 if all(o.status in {"written", "covered"} for o in outcomes) else 1

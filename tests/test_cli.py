@@ -41,3 +41,32 @@ def test_generate_fails_for_parts_still_missing_receptacles(capsys, ldraw_dir, o
 
     assert status == 1
     assert out.splitlines()[-1] == "missing: 7610"
+
+
+def test_explicit_codes_respect_parents_and_generation_order(capsys, ldraw_dir, official_shadow, tmp_path):
+    work = tmp_path / "offLibShadow"
+    status, out = run(capsys, ldraw_dir, official_shadow, work, "1751", "s/1751s01", "s/88646s01")
+    assert status == 1
+    assert "kept: s/88646s01" in out
+    assert not (work / "parts/s/88646s01.dat").exists()
+    assert not (work / "parts/1751.dat").exists()
+    assert (work / "parts/s/1751s01.dat").exists()
+
+
+def test_refuse_output_inside_the_official_library(capsys, ldraw_dir, tmp_path):
+    import pytest
+
+    official = tmp_path / "official"
+    official.mkdir()
+    with pytest.raises(SystemExit):
+        run(capsys, ldraw_dir, official, official, "s/1751s01")
+    assert list(official.iterdir()) == []
+
+
+def test_explicit_parent_after_an_earlier_generated_subpart(capsys, ldraw_dir, official_shadow, tmp_path):
+    work = tmp_path / "shadow"
+    run(capsys, ldraw_dir, official_shadow, work, "s/8008s01")
+    status, out = run(capsys, ldraw_dir, official_shadow, work, "8008")
+    assert status == 0
+    assert "written: 8008" in out
+    assert (work / "parts/8008.dat").read_text().count("SNAP_CYL") == 1

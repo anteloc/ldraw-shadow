@@ -82,6 +82,7 @@ def test_candidates_come_in_dependency_levels(ldraw_dir, official_shadow):
     assert {"s/87079s01", "3031"} <= set(level)
     assert not {"3005", "3024"} & set(level)  # no stud tubes anywhere in their tree
     assert {"2356", "7825"} <= set(level)  # open tubes with fillets; cheese slope on stud3a pins
+    assert {"s/43722as01", "s/43722bs01"} <= set(level)  # renamed wing subparts with partial tubes
 
 
 def test_candidates_leave_out_files_used_by_parts_with_receptacles_of_their_own(ldraw_dir, official_shadow):
@@ -91,3 +92,82 @@ def test_candidates_leave_out_files_used_by_parts_with_receptacles_of_their_own(
 
     assert "s/88646s01" not in codes
     assert {"88646p05", "s/1751s01"} <= codes
+
+
+def test_direct_generation_protects_shared_subparts(ldraw_dir, work):
+    assert generate_in(ldraw_dir, work, "s/88646s01").status == "kept"
+    assert not (work / "parts/s/88646s01.dat").exists()
+
+
+def test_a_parent_with_only_other_snaps_is_also_protected(ldraw_dir, work):
+    (work / "parts/1751.dat").write_text("0 !LDCAD SNAP_CLP [radius=4] [length=8]\n")
+    assert generate_in(ldraw_dir, work, "s/1751s01").status == "kept"
+    assert not (work / "parts/s/1751s01.dat").exists()
+
+
+def test_only_generated_sockets_can_be_supplemented(ldraw_dir, work):
+    report = generate_all(ldraw_dir, work, levels=[["s/8008s01"], ["8008"]], workers=1)
+    assert [o.status for o in report.outcomes] == ["written", "written"]
+    assert (work / "parts/8008.dat").read_text().splitlines()[-1] == (
+        "0 !LDCAD SNAP_CYL [gender=F] [caps=one] [secs=R 6 4] [pos=50 8 -50]"
+    )
+    assert generate_in(ldraw_dir, work, "8008").status == "covered"
+
+
+def test_no_supplement_for_an_authored_subpart(ldraw_dir, work):
+    (work / "parts/s/8008s01.dat").write_text("0 !LDCAD SNAP_CYL [gender=F] [secs=R 6 4] [pos=50 8 -70]\n")
+    assert generate_in(ldraw_dir, work, "8008").status == "covered"
+    assert not (work / "parts/8008.dat").exists()
+
+
+@pytest.mark.parametrize(
+    "code,base", [("4286p01", "4286"), ("4286p02", "4286"), ("6213p05", "6213"), ("27925p01", "27925")]
+)
+def test_copy_only_sockets_on_verified_variants(ldraw_dir, work, code, base):
+    outcome = generate_in(ldraw_dir, work, code)
+    assert outcome.status == "written"
+    assert outcome.rule == "printed_variant"
+
+    def sockets(path):
+        return [s for s in path.read_text().splitlines() if s.startswith("0 !LDCAD SNAP_CYL")]
+
+    assert sockets(outcome.path) == sockets(work / "parts" / f"{base}.dat")
+    assert "MIRROR_INFO" not in outcome.path.read_text()
+
+
+def test_ordinary_studs_without_base_edges(ldraw_dir, work):
+    outcome = generate_in(ldraw_dir, work, "4739b")
+    assert outcome.status == "written"
+    assert "[gender=M] [caps=one] [secs=R 6 4]" in outcome.path.read_text()
+    assert generate_in(ldraw_dir, work, "4739b").status == "covered"
+
+
+def test_donor_with_other_snaps_is_not_copied(ldraw_dir, work):
+    from ldraw_shadow.footprint import Faces
+    from ldraw_shadow.variants import variant_sockets
+
+    parts = open_parts(ldraw_dir, [work])
+    assert variant_sockets(parts.geometry("45411p01"), Faces(parts), work) is None
+
+
+def test_generated_top_studs_are_not_duplicated_on_a_parent(ldraw_dir, work):
+    assert generate_in(ldraw_dir, work, "4739b").status == "written"
+    assert generate_in(ldraw_dir, work, "s/4739s01").status == "kept"
+
+
+@pytest.mark.parametrize("base", ["43722", "41770"])
+@pytest.mark.parametrize("suffix", ["a", "b"])
+def test_split_wings_reuse_every_socket_from_the_old_shadow(ldraw_dir, work, base, suffix):
+    source = work / f"parts/s/{base}s01.dat"
+    original = source.read_bytes()
+    outcome = generate_in(ldraw_dir, work, f"s/{base}{suffix}s01")
+    assert outcome.status == "written"
+    assert outcome.rule == "wing_variant"
+    assert source.read_bytes() == original
+    assert outcome.path.read_text().splitlines()[-2:] == source.read_text().splitlines()[-2:]
+
+
+def test_wing_donor_must_fit_the_new_geometry(ldraw_dir, work):
+    source = work / "parts/s/43722s01.dat"
+    source.write_text(source.read_text().replace("-10 8 20", "-10 8 -20"))
+    assert generate_in(ldraw_dir, work, "s/43722as01").status == "missing"

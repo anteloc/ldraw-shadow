@@ -26,10 +26,16 @@ def render(code, description, snap_lines, *, rule, today):
 
 
 def work_copy(official, work):
-    """Return the working shadow library, copying the official one on first use."""
+    """Include missing official files even in a pre-existing working directory."""
     work = Path(work)
     if not work.exists():
         shutil.copytree(official, work)
+    else:
+        for source in Path(official).rglob("*"):
+            target = work / source.relative_to(official)
+            if source.is_file() and not target.exists():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source, target)
     return work
 
 

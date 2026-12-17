@@ -55,3 +55,44 @@ def test_each_plate_stud_meets_a_tile_receptacle(tile_on_plate):
     for stud in studs:
         nearest = min(receptacles, key=lambda r: abs(r.position - stud.position))
         assert connection_residual(stud, nearest).distance == pytest.approx(0)
+
+
+def test_generated_snaps_reach_the_finished_parts_once(ldraw_dir, official_shadow, tmp_path):
+    from ldraw_shadow.generator import generate_all, is_receptacle
+    from ldraw_shadow.shadow_file import pack
+
+    work = work_copy(official_shadow, tmp_path / "shadow")
+    generate_all(
+        ldraw_dir,
+        work,
+        levels=[
+            ["s/7825s02", "s/7835s02", "s/41770as01", "s/43722as01", "s/73110s01", "s/8008s01"],
+            ["7825", "7835", "73110", "8008"],
+        ],
+        workers=1,
+    )
+    parts = open_parts(ldraw_dir, [pack(work)])
+    for code, count, y in (
+        ("7825", 3, 0),
+        ("7835", 4, 0),
+        ("41769", 5, 8),
+        ("41770", 5, 8),
+        ("43722", 4, 8),
+        ("43723", 4, 8),
+        ("73110", 24, 8),
+        ("8008", 13, 8),
+    ):
+        sockets = [f for f in parts.connections(code) if f.source is ConnectionSource.LDCAD_SHADOW and is_receptacle(f)]
+        assert len(sockets) == count
+        assert len({(f.position.x, f.position.z) for f in sockets}) == count
+        assert all(f.position.y == y and f.profile.sections[0].length == 4 for f in sockets)
+        assert all(f.frame.rows[1][1] == -1 for f in sockets)
+        if code in {"7825", "7835"}:
+            studs = [
+                f
+                for f in parts.connections("3623" if count == 3 else "3710")
+                if f.source is ConnectionSource.LDCAD_SHADOW and f.kind is ConnectionKind.STUD and f.position.y == 0
+            ]
+            assert len(studs) == count
+            for stud in studs:
+                assert min(connection_residual(stud, s).distance for s in sockets) == pytest.approx(0)

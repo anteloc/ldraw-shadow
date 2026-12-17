@@ -45,6 +45,16 @@ def test_work_copy_keeps_an_existing_working_copy(tmp_path):
     assert (tmp_path / "work" / "mine.dat").read_text() == "mine"
 
 
+def test_work_copy_fills_gaps_without_replacing_existing_files(tmp_path):
+    official, work = tmp_path / "official", tmp_path / "work"
+    write(official, "3001", "original")
+    write(official, "s/123s01", "shared")
+    write(work, "3001", "already here")
+    work_copy(official, work)
+    assert (work / "parts/3001.dat").read_text() == "already here"
+    assert (work / "parts/s/123s01.dat").read_text() == "shared"
+
+
 def test_write_places_subparts_under_parts_s(tmp_path):
     path = write(tmp_path, "s/1751s01", "text")
 

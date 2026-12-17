@@ -98,3 +98,87 @@ def test_narrow_underside_covers_a_printed_variant_like_its_base_part(parts, fac
 )
 def test_narrow_underside_declines_parts_it_does_not_explain(parts, faces, code):
     assert narrow_underside(parts.geometry(code), faces) is None
+
+
+def test_recognizes_openings_in_stepped_official_cylinders(parts):
+    assert official_receptacles(parts, "35480") == {(-10, 8, 0), (10, 8, 0)}
+    assert official_receptacles(parts, "43898") == {(0, 8, 0)}
+    assert official_receptacles(parts, "85861") == {(0, 8, 0)}
+    assert not proposed(["0 !LDCAD SNAP_CYL [gender=F] [secs=R 8 2 R 6 16 R 8 2] [center=true]"])
+
+
+@pytest.mark.parametrize("code,count", [("s/85984s01", 2), ("s/7825s02", 3), ("s/7835s02", 4)])
+def test_cheese_slopes_use_round_sockets_at_the_origin(parts, faces, code, count):
+    assert narrow_underside(parts.geometry(code), faces) == [
+        f"0 !LDCAD SNAP_CYL [gender=F] [caps=one] [secs=R 6 4] [grid=C {count} 1 20 0]"
+    ]
+
+
+@pytest.mark.parametrize("code", ["s/41770as01", "s/41770bs01"])
+def test_wing_partial_tubes_complete_the_row(parts, faces, code):
+    assert proposed(wide_underside(parts.geometry(code), faces)) == {(-10, 8, z) for z in (-30, -10, 10, 30)}
+
+
+@pytest.mark.parametrize("code", ["44666", "s/73110s01", "s/42609s01"])
+def test_plate_tubes_end_at_the_plate_not_the_attachment(parts, faces, code):
+    lines = wide_underside(parts.geometry(code), faces)
+    assert {y for _, y, _ in proposed(lines)} == {8}
+    assert all("[secs=R 6 4]" in line for line in lines)
+
+
+def test_two_socket_heights_on_one_trailer(parts, faces):
+    cells = proposed(wide_underside(parts.geometry("968"), faces))
+    assert {(-30, 8, -130), (-30, 24, 130)} <= cells
+    assert {y for _, y, z in cells if z <= 10} == {8}
+    assert {y for _, y, z in cells if z >= 50} == {24}
+
+
+@pytest.mark.parametrize(
+    "code,expected",
+    [
+        ("2428", {(x, 14, 0) for x in range(-190, 191, 20)}),
+        ("79987", {(x, 8, 0) for x in (-20, 0, 20)}),
+        ("15540", {(0, 8, z) for z in range(-30, 51, 20)}),
+        ("77844", {(0, 8, 0), (0, 8, 20), (0, 8, 40), (20, 8, 0), (40, 8, 0)}),
+    ],
+)
+def test_one_wide_rows_and_corners(parts, faces, code, expected):
+    assert proposed(narrow_underside(parts.geometry(code), faces)) == expected
+
+
+@pytest.mark.parametrize("code", ["4218a", "4219a", "s/66956s01"])
+def test_sideways_or_recessed_pins_are_not_rows(parts, faces, code):
+    assert narrow_underside(parts.geometry(code), faces) is None
+
+
+def test_tall_parts_with_a_local_bottom_cavity(parts, faces):
+    lines = wide_underside(parts.geometry("2042"), faces)
+    assert proposed(lines) == {(x, 168, z) for x in range(-50, 51, 20) for z in (-10, 10)}
+    assert "[secs=R 6 4]" in lines[0]
+    assert proposed(wide_underside(parts.geometry("4222a"), faces)) == {
+        (x, 24, z) for x in (-10, 10) for z in (-10, 10)
+    }
+
+
+def test_mixed_open_tubes_on_a_flat_wedge(parts, faces):
+    cells = proposed(wide_underside(parts.geometry("62743"), faces))
+    assert {(-10, 8, 10), (10, 8, 10)} <= cells
+    assert (0, 8, 0) not in cells  # axle hole
+
+
+@pytest.mark.parametrize("code", ["4445", "3738", "32001", "87609"])
+def test_complete_stud4a_grids_match_official_positions(parts, faces, code):
+    assert proposed(wide_underside(parts.geometry(code), faces)) == official_receptacles(parts, code)
+
+
+def test_tapered_wedge_uses_only_the_supported_base_grid(parts, faces):
+    assert proposed(wide_underside(parts.geometry("s/93591s01"), faces)) == {
+        (x, 32, z) for x in (-30, -10, 10, 30) for z in (-20, 0, 20, 40)
+    }
+
+
+def test_partial_tubes_follow_mirrors_and_quarter_turns(parts, faces):
+    assert proposed(wide_underside(parts.geometry("41769"), faces)) == {(10, 8, z) for z in (-30, -10, 10, 30)}
+    cells = proposed(wide_underside(parts.geometry("73110"), faces))
+    assert len(cells) == 24
+    assert {(-50, 8, -50), (-50, 8, 50), (50, 8, -50), (50, 8, 50)} <= cells

@@ -111,3 +111,8 @@ def dependency_levels(index, keys):
 def resolve(index, reference):
     """Library key of a subfile reference: parts first, then primitives, as LDraw searches."""
     return next((key for base in ("parts", "p") if (key := f"{base}/{reference}") in index), None)
+
+
+def deferred(description):
+    family = description.lstrip("~=").lower().split(maxsplit=1)
+    return bool(family and family[0] in {"minifig", "train", "electric", "animal", "motor"})
