@@ -32,12 +32,12 @@ def test_rerun_confirms_the_file_and_leaves_it_alone(capsys, ldraw_dir, official
     status, out = run(capsys, ldraw_dir, official_shadow, work, "s/1751s01")
 
     assert status == 0
-    assert out == "agrees: s/1751s01\n"
+    assert out == "covered: s/1751s01 (agrees)\n"
     assert (work / "parts" / "s" / "1751s01.dat").read_bytes() == before
 
 
-def test_generate_fails_for_parts_no_rule_explains(capsys, ldraw_dir, official_shadow, tmp_path):
-    status, out = run(capsys, ldraw_dir, official_shadow, tmp_path / "offLibShadow", "s/1751s01", "3005")
+def test_generate_fails_for_parts_still_missing_receptacles(capsys, ldraw_dir, official_shadow, tmp_path):
+    status, out = run(capsys, ldraw_dir, official_shadow, tmp_path / "offLibShadow", "s/1751s01", "7610")
 
     assert status == 1
-    assert out.splitlines()[-1] == "no rule: 3005"
+    assert out.splitlines()[-1] == "missing: 7610"

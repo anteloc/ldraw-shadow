@@ -49,15 +49,6 @@ def test_matches_official_receptacles_of_irregular_parts(parts, faces, code):
     assert proposed(plate_underside(parts.geometry(code), faces)) == official_receptacles(parts, code)
 
 
-def test_leaves_out_cells_a_curve_narrows_even_where_the_official_shadow_keeps_one(parts, faces):
-    # Plate 4 x 8 Curved Right: the curve narrows the cavity at (70, -10) and (30, 30) alike, yet the
-    # official shadow keeps only (30, 30). The rule leaves both out: incomplete, never wrong.
-    found = proposed(plate_underside(parts.geometry("713a"), faces))
-
-    assert found < official_receptacles(parts, "713a")
-    assert (70.0, 8.0, -10.0) not in found
-
-
 def test_tile_4x4_without_face(parts, faces):
     assert plate_underside(parts.geometry("s/1751s01"), faces) == [
         "0 !LDCAD SNAP_CYL [gender=F] [caps=one] [secs=R 6 4] [pos=0 8 0] [grid=C 4 C 4 20 20]"

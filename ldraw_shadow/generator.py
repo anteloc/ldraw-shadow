@@ -13,7 +13,7 @@ from ldraw.part_geometry import clear_part_geometry_cache
 
 from ldraw_shadow.footprint import Faces
 from ldraw_shadow.library import dependency_levels, files_using, open_parts, subfile_index, title
-from ldraw_shadow.rules import plate_underside, receptacle_lines
+from ldraw_shadow.rules import plate_underside
 from ldraw_shadow.shadow_file import pack, render, write
 
 # Each rule, with the primitive a file must use (directly or through subfiles) for the rule to apply.
@@ -26,12 +26,11 @@ CHUNK = 20  # most codes per task; neighbours share subparts, so a worker reuses
 class Outcome:
     """What happened to one part.
 
-    ``status`` is one of: ``written`` (new shadow file, holding only what the part
-    does not inherit); ``agrees``, ``partial`` or ``disagrees`` when the part
-    already has authored receptacles, own or inherited (the rule proposes exactly
-    them, only some of them, or some that are not there and cannot be added
-    because the part has its own shadow file); ``kept`` (an existing shadow file
-    without them is left alone); ``no rule``; ``error``.
+    ``status`` is one of: ``written`` (new shadow file); ``kept`` (a rule applies,
+    but an existing shadow file without receptacles is left as it is); ``covered``
+    (it already has authored receptacles, own or inherited, and is never written
+    to; ``detail`` notes whether a rule ``agrees`` or ``differs``, as a sanity
+    number only); ``missing`` (no receptacles and no rule fits); ``error``.
     """
 
     code: str
@@ -53,25 +52,20 @@ def generate(parts, code, work, *, today=None, faces=None):
     except PartError as error:
         return Outcome(code, "error", detail=str(error))
     faces = faces or Faces(parts)
+    authored = receptacle_positions(f for f in geometry.connections if f.source in METADATA_SOURCES)
     for rule in RULES:
         if (snap_lines := rule(geometry, faces)) is None:
             continue
-        authored = receptacle_positions(f for f in geometry.connections if f.source in METADATA_SOURCES)
-        proposed = receptacle_positions(parse_ldcad_text(code, "\n".join(snap_lines)).features)
-        if authored and not authored < proposed:
-            status = "agrees" if proposed == authored else "partial" if proposed < authored else "disagrees"
-            return Outcome(code, status, rule.__name__)
         if authored:
-            # It inherits only some of them: add the cells only this file sees, such as
-            # a tube of its own on the seam between two halves it is built from.
-            snap_lines = receptacle_lines(proposed - authored)
+            proposed = receptacle_positions(parse_ldcad_text(code, "\n".join(snap_lines)).features)
+            return Outcome(code, "covered", rule.__name__, detail="agrees" if proposed == authored else "differs")
         text = render(code, title(parts.library_root / "parts" / f"{code}.dat"), snap_lines, rule=rule.__name__, today=today or date.today())
         try:
             path = write(work, code, text)
-        except FileExistsError:  # its own shadow file: leave it alone
-            return Outcome(code, "disagrees" if authored else "kept", rule.__name__)
+        except FileExistsError:
+            return Outcome(code, "kept", rule.__name__)
         return Outcome(code, "written", rule.__name__, path)
-    return Outcome(code, "no rule")
+    return Outcome(code, "covered" if authored else "missing")
 
 
 def candidates(ldraw_dir):

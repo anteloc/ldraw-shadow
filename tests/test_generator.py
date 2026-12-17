@@ -26,49 +26,28 @@ def test_writes_a_shadow_file_when_nothing_covers_the_part(ldraw_dir, work):
     assert outcome.path == work / "parts" / "s" / "1751s01.dat"
 
 
-def test_agrees_with_the_official_shadow_file_and_writes_nothing(ldraw_dir, work):
+def test_never_writes_for_a_part_that_already_has_receptacles(ldraw_dir, work):
     before = (work / "parts" / "s" / "87079s01.dat").read_bytes()
 
-    assert generate_in(ldraw_dir, work, "s/87079s01").status == "agrees"
+    outcome = generate_in(ldraw_dir, work, "s/87079s01")
+
+    assert (outcome.status, outcome.detail) == ("covered", "agrees")
     assert (work / "parts" / "s" / "87079s01.dat").read_bytes() == before
 
 
-def test_agrees_with_receptacles_inherited_from_a_generated_subpart(ldraw_dir, work):
+def test_a_part_covered_by_a_generated_subpart_is_left_alone(ldraw_dir, work):
     generate_in(ldraw_dir, work, "s/1751s01")
 
-    assert generate_in(ldraw_dir, work, "1751").status == "agrees"
+    assert generate_in(ldraw_dir, work, "1751").status == "covered"
     assert not (work / "parts" / "1751.dat").exists()
 
 
-def test_agrees_with_an_official_plate(ldraw_dir, work):
-    assert generate_in(ldraw_dir, work, "3020").status == "agrees"
+def test_differences_with_existing_receptacles_are_only_noted(ldraw_dir, work):
+    # Plate 3 x 2 with Hole: the official data also has a receptacle under the hole, which the rule leaves out.
+    outcome = generate_in(ldraw_dir, work, "3176")
 
-
-def test_partial_when_the_rule_misses_official_receptacles(ldraw_dir, work):
-    # Plate 3 x 2 with Hole: the rule puts 4 receptacles under the studs; the official data also has
-    # the stud-sized through-hole, an R 6 8 cylinder that pyldraw3 calls a pin hole.
-    assert generate_in(ldraw_dir, work, "3176").status == "partial"
-
-
-def test_adds_the_receptacles_a_part_does_not_inherit(ldraw_dir, work):
-    # Plate 5 x 5 Round Quarter with 2 x 2 Cutout: two copies of s/8008s01 plus a tube of its own,
-    # which makes one more cell on the seam between the halves.
-    generate_in(ldraw_dir, work, "s/8008s01")
-
-    outcome = generate_in(ldraw_dir, work, "8008")
-
-    assert outcome.status == "written"
-    assert [line for line in outcome.path.read_text().splitlines() if "!LDCAD" in line] == [
-        "0 !LDCAD SNAP_CYL [gender=F] [caps=one] [secs=R 6 4] [pos=50 8 -50]"
-    ]
-    assert generate_in(ldraw_dir, work, "8008").status == "agrees"
-
-
-def test_disagrees_with_receptacles_that_differ_from_the_rule(ldraw_dir, work):
-    snap = "0 !LDCAD SNAP_CYL [gender=F] [caps=one] [secs=R 6 4] [pos=0 8 0] [grid=C 2 C 2 20 20]\r\n"
-    (work / "parts" / "s" / "1751s01.dat").write_text(snap)
-
-    assert generate_in(ldraw_dir, work, "s/1751s01").status == "disagrees"
+    assert (outcome.status, outcome.detail) == ("covered", "differs")
+    assert not (work / "parts" / "3176.dat").exists()
 
 
 def test_keeps_an_existing_shadow_file_without_receptacles(ldraw_dir, work):
@@ -78,8 +57,9 @@ def test_keeps_an_existing_shadow_file_without_receptacles(ldraw_dir, work):
     assert (work / "parts" / "s" / "1751s01.dat").read_bytes() == b"0 // other connectors only\r\n"
 
 
-def test_reports_parts_no_rule_explains(ldraw_dir, work):
-    assert generate_in(ldraw_dir, work, "3005").status == "no rule"
+def test_reports_parts_still_missing_receptacles(ldraw_dir, work):
+    # Plate 1 x 1 Round with Ring 3 x 3: no receptacles anywhere, and no cell fits around its tube.
+    assert generate_in(ldraw_dir, work, "7610").status == "missing"
 
 
 def test_generate_all_runs_levels_in_order_and_counts_inheriting_files(ldraw_dir, work):
@@ -87,8 +67,8 @@ def test_generate_all_runs_levels_in_order_and_counts_inheriting_files(ldraw_dir
 
     assert [(o.code, o.status) for o in report.outcomes] == [
         ("s/1751s01", "written"),
-        ("1751", "agrees"),
-        ("3005", "no rule"),
+        ("1751", "covered"),
+        ("3005", "covered"),
     ]
     assert report.inheriting == ["1751"]
 

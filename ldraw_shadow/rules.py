@@ -60,12 +60,6 @@ def _circle(x, z, radius):
     return [(x, z)] + [(x + radius * math.cos(i * math.pi / 4), z + radius * math.sin(i * math.pi / 4)) for i in range(8)]
 
 
-def receptacle_lines(positions):
-    """SNAP_CYL lines for stud receptacles at (x, y, z) ``positions``."""
-    levels = sorted({y for _, y, _ in positions})
-    return [line for y in levels for line in _receptacle_lines({(x, z) for x, at, z in positions if at == y}, y)]
-
-
 def _receptacle_lines(cells, y):
     """SNAP_CYL lines for receptacles at ``cells`` (x, z): one grid for a full rectangle, else one per row run."""
     xs, zs = sorted({x for x, _ in cells}), sorted({z for _, z in cells})

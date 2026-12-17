@@ -4,9 +4,10 @@ import argparse
 import sys
 import time
 from collections import Counter
+from pathlib import Path
 
 from ldraw_shadow.generator import candidates, generate, generate_all
-from ldraw_shadow.library import open_parts
+from ldraw_shadow.library import open_parts, title
 from ldraw_shadow.shadow_file import pack, work_copy
 
 
@@ -33,20 +34,26 @@ def _generate(ldraw, work, codes):
     outcomes = [generate(parts, code, work) for code in codes]
     for outcome in outcomes:
         print(_line(outcome))
-    return 0 if all(o.status in {"written", "agrees"} for o in outcomes) else 1
+    return 0 if all(o.status in {"written", "covered"} for o in outcomes) else 1
 
 
 def _generate_all(ldraw, work):
     start = time.monotonic()
     report = generate_all(ldraw, work, levels=candidates(ldraw))
     for outcome in report.outcomes:
-        if outcome.status not in {"no rule", "agrees"}:
+        if outcome.status in {"written", "kept", "error"}:
             print(_line(outcome))
     counts = Counter(o.status for o in report.outcomes)
+    checked = [o.detail for o in report.outcomes if o.status == "covered" and o.rule]
+    missing = [o.code for o in report.outcomes if o.status == "missing"]
+    listing = Path(work).parent / "missing.tsv"
+    listing.write_text("".join(f"{code}\t{title(Path(ldraw) / 'parts' / f'{code}.dat')}\n" for code in missing))
     print(", ".join(f"{count} {status}" for status, count in sorted(counts.items())))
     print(f"{len(report.inheriting)} files inherit receptacles from generated files")
+    print(f"rules agree with {checked.count('agrees')} of the {len(checked)} covered files they apply to")
+    print(f"{len(missing)} files still missing receptacles: {listing}")
     print(f"{len(report.outcomes)} candidate files in {time.monotonic() - start:.0f} s")
-    return 1 if counts["disagrees"] else 0
+    return 1 if counts["error"] else 0
 
 
 def _line(outcome):
