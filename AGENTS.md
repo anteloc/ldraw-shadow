@@ -20,3 +20,9 @@ Always honour these when coding, documenting and, in general, on everything you 
 - **README.md** landing doc at the repo root:
    - Should **always** be tailored for **human coders**, not for **agents**
    - Should **never** be edited by agents **unless** stated otherwise.
+
+## Commands
+
+- `uv run pytest -q`: run the tests. They need the local `data/ldraw` and `data/offLibShadow`.
+- `uv run ldraw-shadow generate CODE`: write the shadow file for `CODE` (e.g. `s/1751s01`) into `work/offLibShadow`, a merged working copy of `data/offLibShadow`. Existing shadow files are never overwritten.
+- Rules live in `ldraw_shadow/rules.py`. A rule returns `None` unless it explains the part completely; each new rule is tested against official shadow files it should reproduce.
