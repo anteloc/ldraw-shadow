@@ -64,14 +64,14 @@ def subfile_index(ldraw_dir):
     return index
 
 
-def files_using(index, primitive):
-    """Keys of ``index`` whose subfile tree contains ``primitive``, e.g. ``stud4.dat``."""
+def files_using(index, primitives):
+    """Keys of ``index`` whose subfile tree contains one of ``primitives``, e.g. ``{"stud4.dat"}``."""
     known = {}
 
     def uses(key):
         if key not in known:
             known[key] = False  # guards against reference cycles
-            known[key] = any(ref == primitive or uses(resolve(index, ref)) for ref in index.get(key, ()))
+            known[key] = any(ref in primitives or uses(resolve(index, ref)) for ref in index.get(key, ()))
         return known[key]
 
     return {key for key in index if uses(key)}

@@ -16,18 +16,24 @@ TOP = 4  # thickness of the top; its underside is the roof of the cavity studs e
 CEILING = TOP
 WALL = 2  # outline needed around a stud's circle to hold it
 
+# Stud tube primitives by what they do: variants with fillets or an extended hole work like stud4.
+# stud4a and the sloped stud4s/stud4s2 are left out: they mostly sit inside slopes, where the
+# rules disagreed with the official shadows on 83% and 100% of the parts using them.
+OPEN_TUBES = {"stud4", "stud4h", *(f"stud4f{n}{w}" for n in range(1, 6) for w in "nsw")}
+SOLID_PINS = {"stud3", "stud3a"}
+
 
 def wide_underside(geometry, faces):
     """Stud receptacles under a plate, tile or brick, in the cells around its open stud tubes.
 
-    Each open tube (``stud4``) holds a stud in the four cells diagonal to it. A
+    Each open tube (``stud4`` and its variants) holds a stud in the four cells diagonal to it. A
     cell counts when a stud fits there: its circle lies under the cavity ceiling
     and, with a wall around it, inside the part's outline. That follows angled,
     rounded and notched outlines as the official shadows do. Declines other tube
     or primitive kinds, other heights, and tubes off one common stud grid.
     """
     box, tubes = geometry.bounds, geometry.receptacles
-    if box is None or not tubes or any(tube.name != "stud4" for tube in tubes):
+    if box is None or not tubes or any(tube.name not in OPEN_TUBES for tube in tubes):
         return None
     if (height := _body_height(box)) is None:
         return None
@@ -41,12 +47,12 @@ def wide_underside(geometry, faces):
 def narrow_underside(geometry, faces):
     """Stud receptacles under a 1-wide plate, tile or brick, as the official 1 x N shadows have them.
 
-    A 1-wide underside holds studs between solid pins (``stud3``) on the borders of
+    A 1-wide underside holds studs between solid pins (``stud3``, ``stud3a``) on the borders of
     its cells. With a pin on every border and a stud fitting in every cell, each
     cell gets a square receptacle. Declines rows along Z.
     """
     box, pins = geometry.bounds, geometry.receptacles
-    if box is None or not pins or any(pin.name != "stud3" for pin in pins):
+    if box is None or not pins or any(pin.name not in SOLID_PINS for pin in pins):
         return None
     if (height := _body_height(box)) is None:
         return None

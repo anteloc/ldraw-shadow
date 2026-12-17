@@ -80,7 +80,8 @@ def test_candidates_come_in_dependency_levels(ldraw_dir, official_shadow):
     assert level["s/1746s02"] < level["s/1746s01"]  # ... a subpart after a subpart it uses
     assert level["10040"] < level["10040c01"] < level["10039"]  # ... and a part after parts it uses
     assert {"s/87079s01", "3031"} <= set(level)
-    assert not {"3005", "3024"} & set(level)  # no open stud tubes anywhere in their tree
+    assert not {"3005", "3024"} & set(level)  # no stud tubes anywhere in their tree
+    assert {"2356", "7825"} <= set(level)  # open tubes with fillets; cheese slope on stud3a pins
 
 
 def test_candidates_leave_out_files_used_by_parts_with_receptacles_of_their_own(ldraw_dir, official_shadow):

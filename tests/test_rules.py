@@ -31,6 +31,7 @@ def proposed(snap_lines):
         *("s/26603s01", "s/69729s01", "s/87079s01", "s/90498s01"),  # tiles
         *("3020", "3031", "3958", "11212", "3026"),  # plates
         "s/3001s01",  # brick 2 x 4: R 6 20 at y = 24
+        "30072",  # brick 12 x 24: open tubes with 4 fillets (stud4f4n)
     ],
 )
 def test_reproduces_official_grid_shadows(parts, faces, official_shadow, code):
@@ -44,6 +45,7 @@ def test_reproduces_official_grid_shadows(parts, faces, official_shadow, code):
         "22385",  # Tile 3 x 2 with Angled End: the angle cuts 2 of the 6 cells
         "s/48288s01",  # Tile 8 x 16: tubes only near the edges, so receptacles only there
         "33909",  # Plate 2 x 2 with 2 Studs on One Edge: receptacles under studless cells too
+        "2356",  # Brick 4 x 6: open tubes with 4 fillets (stud4f4s)
     ],
 )
 def test_matches_official_receptacles_of_irregular_parts(parts, faces, code):
@@ -65,6 +67,7 @@ def test_tile_4x4_without_face(parts, faces):
         "60474",  # round with hole: a stud18a under the hole
         "u9033",  # tubes turned off the stud grid
         "6141",  # Plate 1 x 1 Round: no cell around its tube fits inside
+        "30094",  # open tubes without base edges (stud4a): left out, they mostly sit inside slopes
     ],
 )
 def test_declines_parts_it_does_not_explain(parts, faces, code):

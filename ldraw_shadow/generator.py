@@ -13,11 +13,11 @@ from ldraw.part_geometry import clear_part_geometry_cache
 
 from ldraw_shadow.footprint import Faces
 from ldraw_shadow.library import dependency_levels, descendants, files_using, open_parts, subfile_index, title
-from ldraw_shadow.rules import narrow_underside, wide_underside
+from ldraw_shadow.rules import OPEN_TUBES, SOLID_PINS, narrow_underside, wide_underside
 from ldraw_shadow.shadow_file import pack, render, write
 
-# Each rule, with the primitive a file must use (directly or through subfiles) for the rule to apply.
-RULES = {wide_underside: "stud4.dat", narrow_underside: "stud3.dat"}
+# Each rule, with the primitives a file must use one of (directly or through subfiles) for the rule to apply.
+RULES = {wide_underside: OPEN_TUBES, narrow_underside: SOLID_PINS}
 WORKERS = 8  # measured 3.3x faster on 4 performance + 6 efficiency cores; 10 is no faster
 CHUNK = 20  # most codes per task; neighbours share subparts, so a worker reuses its cache
 
@@ -78,7 +78,8 @@ def candidates(ldraw_dir, shadow_dir):
     the subparts and parts it uses.
     """
     index = subfile_index(ldraw_dir)
-    keys = {k for k in set().union(*(files_using(index, p) for p in set(RULES.values()))) if k.startswith("parts/")}
+    primitives = {f"{name}.dat" for names in RULES.values() for name in names}
+    keys = {k for k in files_using(index, primitives) if k.startswith("parts/")}
     keys -= descendants(index, _with_own_receptacles(shadow_dir))
     return [[key.removeprefix("parts/").removesuffix(".dat") for key in level] for level in dependency_levels(index, keys)]
 
