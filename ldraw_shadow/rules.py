@@ -11,12 +11,14 @@ STUD_PITCH = 20
 STUD_RADIUS = 6
 STUD_HEIGHT = 4
 PLATE_HEIGHT = 8  # body of a plate or tile
-CEILING = 4  # underside of the 4 LDU top: the roof of the cavity studs enter
+BRICK_HEIGHT = 24
+TOP = 4  # thickness of the top; its underside is the roof of the cavity studs enter
+CEILING = TOP
 WALL = 2  # outline needed around a stud's circle to hold it
 
 
-def plate_underside(geometry, faces):
-    """Stud receptacles under a plate or tile, in the cells around its open stud tubes.
+def wide_underside(geometry, faces):
+    """Stud receptacles under a plate, tile or brick, in the cells around its open stud tubes.
 
     Each open tube (``stud4``) holds a stud in the four cells diagonal to it. A
     cell counts when a stud fits there: its circle lies under the cavity ceiling
@@ -27,26 +29,26 @@ def plate_underside(geometry, faces):
     box, tubes = geometry.bounds, geometry.receptacles
     if box is None or not tubes or any(tube.name != "stud4" for tube in tubes):
         return None
-    if (_round(box.min.y), _round(box.max.y)) not in ((0, PLATE_HEIGHT), (-STUD_HEIGHT, PLATE_HEIGHT)):
+    if (height := _body_height(box)) is None:
         return None
     if len({(_round(t.position.x) % STUD_PITCH, _round(t.position.z) % STUD_PITCH) for t in tubes}) != 1:
         return None  # tubes turned or shifted off one stud grid
 
     cells = _fitting(faces, geometry.code, _sockets(tubes))
-    return _receptacle_lines(cells, PLATE_HEIGHT) if cells else None
+    return _receptacle_lines(cells, height) if cells else None
 
 
 def narrow_underside(geometry, faces):
-    """Stud receptacles under a 1-wide plate or tile, as the official 1 x N shadows have them.
+    """Stud receptacles under a 1-wide plate, tile or brick, as the official 1 x N shadows have them.
 
     A 1-wide underside holds studs between solid pins (``stud3``) on the borders of
     its cells. With a pin on every border and a stud fitting in every cell, each
-    cell gets a square receptacle (``S 6 4``). Declines rows along Z.
+    cell gets a square receptacle. Declines rows along Z.
     """
     box, pins = geometry.bounds, geometry.receptacles
     if box is None or not pins or any(pin.name != "stud3" for pin in pins):
         return None
-    if (_round(box.min.y), _round(box.max.y)) not in ((0, PLATE_HEIGHT), (-STUD_HEIGHT, PLATE_HEIGHT)):
+    if (height := _body_height(box)) is None:
         return None
     length, width = _round(box.size.x), _round(box.size.z)
     if width != STUD_PITCH or length % STUD_PITCH:
@@ -60,8 +62,17 @@ def narrow_underside(geometry, faces):
         return None
     if _fitting(faces, geometry.code, cells) != set(cells):
         return None
-    pos = " ".join(_number(v) for v in (cx, PLATE_HEIGHT, cz))
-    return [f"0 !LDCAD SNAP_CYL [gender=F] [caps=one] [secs=S 6 4] [pos={pos}] [grid=C {count} 1 {STUD_PITCH} 0]"]
+    pos = " ".join(_number(v) for v in (cx, height, cz))
+    return [f"0 !LDCAD SNAP_CYL [gender=F] [caps=one] [secs=S 6 {_number(height - TOP)}] [pos={pos}] [grid=C {count} 1 {STUD_PITCH} 0]"]
+
+
+def _body_height(box):
+    """The body height of a plate (8) or brick (24) with its top at y = 0, else None.
+
+    Taller parts are left out: their cavities rarely span the whole height.
+    """
+    top, height = _round(box.min.y), _round(box.max.y)
+    return height if top in (0, -STUD_HEIGHT) and height in (PLATE_HEIGHT, BRICK_HEIGHT) else None
 
 
 def _fitting(faces, code, cells):
@@ -93,7 +104,7 @@ def _circle(x, z, radius):
 
 
 def _receptacle_lines(cells, y):
-    """SNAP_CYL lines for receptacles at ``cells`` (x, z): one grid for a full rectangle, else one per row run."""
+    """SNAP_CYL lines for receptacles at ``cells`` (x, z) under a body ``y`` tall: one grid for a full rectangle, else one per row run."""
     xs, zs = sorted({x for x, _ in cells}), sorted({z for _, z in cells})
     if cells == {(x, z) for x in xs for z in zs} and _evenly_spaced(xs) and _evenly_spaced(zs):
         grid = f"C {len(xs)} C {len(zs)} {STUD_PITCH} {STUD_PITCH}" if len(cells) > 1 else None
@@ -108,7 +119,7 @@ def _receptacle_lines(cells, y):
 
 def _receptacle(x, y, z, grid):
     pos = " ".join(_number(v) for v in (x, y, z))
-    line = f"0 !LDCAD SNAP_CYL [gender=F] [caps=one] [secs=R 6 4] [pos={pos}]"
+    line = f"0 !LDCAD SNAP_CYL [gender=F] [caps=one] [secs=R 6 {_number(y - TOP)}] [pos={pos}]"
     return f"{line} [grid={grid}]" if grid else line
 
 

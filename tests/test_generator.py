@@ -22,7 +22,7 @@ def test_writes_a_shadow_file_when_nothing_covers_the_part(ldraw_dir, work):
     outcome = generate_in(ldraw_dir, work, "s/1751s01")
 
     assert outcome.status == "written"
-    assert outcome.rule == "plate_underside"
+    assert outcome.rule == "wide_underside"
     assert outcome.path == work / "parts" / "s" / "1751s01.dat"
 
 

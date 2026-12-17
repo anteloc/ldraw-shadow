@@ -13,11 +13,11 @@ from ldraw.part_geometry import clear_part_geometry_cache
 
 from ldraw_shadow.footprint import Faces
 from ldraw_shadow.library import dependency_levels, descendants, files_using, open_parts, subfile_index, title
-from ldraw_shadow.rules import narrow_underside, plate_underside
+from ldraw_shadow.rules import narrow_underside, wide_underside
 from ldraw_shadow.shadow_file import pack, render, write
 
 # Each rule, with the primitive a file must use (directly or through subfiles) for the rule to apply.
-RULES = {plate_underside: "stud4.dat", narrow_underside: "stud3.dat"}
+RULES = {wide_underside: "stud4.dat", narrow_underside: "stud3.dat"}
 WORKERS = 8  # measured 3.3x faster on 4 performance + 6 efficiency cores; 10 is no faster
 CHUNK = 20  # most codes per task; neighbours share subparts, so a worker reuses its cache
 
