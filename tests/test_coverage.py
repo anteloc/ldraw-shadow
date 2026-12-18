@@ -52,13 +52,14 @@ def test_existing_shadows_and_inverted_tubes_are_not_reported_as_missing(tmp_pat
     work = work_copy(official_shadow, tmp_path / "shadow")
     models = tmp_path / "models"
     models.mkdir()
-    (models / "sample.ldr").write_text(ref("24201.dat") + ref("3586.dat") + ref("43898.dat"))
+    (models / "sample.ldr").write_text(ref("24201.dat") + ref("3586.dat") + ref("43898.dat") + ref("7826.dat"))
     write_coverage(models, ldraw_dir, pack(work), official_shadow, workers=1)
     with (tmp_path / "coverage.tsv").open() as f:
         rows = {r["code"]: r for r in csv.DictReader(f, delimiter="\t")}
     assert rows["24201"]["status"] == "studs-only"
     assert rows["3586"]["status"] == "kept"
     assert rows["43898"]["status"] == "existing"
+    assert rows["7826"]["status"] == "missing"
 
 
 def test_usage_ignores_drawing_primitives_and_unrelated_transform_warnings(tmp_path, ldraw_dir):

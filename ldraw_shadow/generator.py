@@ -15,12 +15,21 @@ from ldraw.part_geometry import clear_part_geometry_cache
 
 from ldraw_shadow.footprint import Faces
 from ldraw_shadow.library import deferred, dependency_levels, descendants, files_using, open_parts, subfile_index, title
-from ldraw_shadow.rules import OPEN_TUBES, SOLID_PINS, narrow_underside, ordinary_studs, wide_underside
+from ldraw_shadow.rules import (
+    OPEN_TUBES,
+    SOLID_PINS,
+    isolated_tube,
+    narrow_underside,
+    ordinary_studs,
+    single_cell,
+    single_underside,
+    wide_underside,
+)
 from ldraw_shadow.shadow_file import pack, render, write
-from ldraw_shadow.variants import printed_base, variant_sockets, wing_base, wing_sockets
+from ldraw_shadow.variants import printed_base, turntable_base, variant_sockets, wing_base, wing_sockets
 
-# Each rule, with the primitives a file must use one of (directly or through subfiles) for the rule to apply.
-RULES = {wide_underside: OPEN_TUBES, narrow_underside: SOLID_PINS}
+# Single-cell cavities can be drawn without any stud primitives.
+RULES = {wide_underside: OPEN_TUBES, narrow_underside: SOLID_PINS, single_underside: set(), isolated_tube: {"stud4"}}
 WORKERS = 8  # measured 3.3x faster on 4 performance + 6 efficiency cores; 10 is no faster
 CHUNK = 20  # most codes per task; neighbours share subparts, so a worker reuses its cache
 
@@ -89,7 +98,7 @@ def generate(parts, code, work, *, today=None, faces=None, protected=None, writt
         if lines := wing_sockets(geometry, faces, work):
             rule = "wing_variant"
         elif lines := variant_sockets(geometry, faces, work):
-            rule = "printed_variant"
+            rule = "printed_variant" if printed_base(code) else "turntable_variant"
     if not lines:
         for infer in RULES:
             if lines := infer(geometry, faces):
@@ -171,13 +180,25 @@ def candidates(ldraw_dir, shadow_dir):
     index = _index(Path(ldraw_dir).resolve())
     primitives = {f"{name}.dat" for names in RULES.values() for name in names} | {"studa.dat"}
     keys = {k for k in files_using(index, primitives) if k.startswith("parts/")}
+    shadow_parts = Path(shadow_dir) / "parts"
+    shadowed = {path.relative_to(shadow_parts).as_posix() for path in shadow_parts.rglob("*.dat")}
+    inherited = files_using(index, shadowed)
+    turntables = set()
     for key, refs in index.items():
         if not key.startswith("parts/"):
             continue
         code = key[6:-4]
+        # A printed letter or pattern fragment often repeats the base part's dimensions in its name.
+        if key not in inherited and (not code.startswith("s/") or re.fullmatch(r"s/\d+[a-z]?s\d+", code)):
+            description = title(Path(ldraw_dir) / key)
+            if single_cell(description):
+                keys.add(key)
+            if turntable_base(description):
+                turntables.add(key)
         base = printed_base(code)
         if base:
-            if not any(ref.startswith(f"s/{base}s") for ref in refs):
+            original = index.get(f"parts/{base}.dat", ())
+            if not any(ref.startswith("s/") and ref in original for ref in refs):
                 continue
         elif not (base := wing_base(code)):
             continue
@@ -185,8 +206,8 @@ def candidates(ldraw_dir, shadow_dir):
             continue
         if not code.startswith("s/") or title(Path(ldraw_dir) / key).startswith("~Wing "):
             keys.add(key)
-    # No-edge tubes qualify only in groups of three or more on the same base.
-    bases = {k for k, refs in index.items() if refs.count("stud4a.dat") >= 3}
+    # Include users of turntable bases and groups of three or more no-edge tubes.
+    bases = {k for k, refs in index.items() if refs.count("stud4a.dat") >= 3} | turntables
     users = files_using(index, {key[6:] for key in bases if key.startswith("parts/")})
     keys.update(k for k in bases | users if k.startswith("parts/"))
     keys -= protected_files(index, shadow_dir)

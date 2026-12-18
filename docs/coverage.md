@@ -11,6 +11,21 @@ The generator adds missing files to `work/offLibShadow` and packs the result as
 existing shadows. To evaluate changed rules from scratch, give `--work` a new
 path such as `work/trial/offLibShadow`. The archive and reports go beside it.
 
+## Generate selected parts
+
+Pass part codes to try the same rules on a small set. Include the base and
+its assembly together so the assembly can inherit the new sockets.
+
+```sh
+uv run ldraw-shadow generate 4508 4508c01 4223 2046 24307p01
+```
+
+The generator checks shared geometry before reusing a turntable or printed
+part's sockets. It measures stepped holes and checks each row of studs at
+its own height on stairs and slides. A second run reports `covered` for
+parts that now have sockets. Selected runs repack the archive and leave
+`missing.tsv` and `coverage.tsv` at their last full-run values.
+
 ## What to check first
 
 Filter `coverage.tsv` by `missing`, then review `studs-only` for parts that

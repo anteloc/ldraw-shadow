@@ -66,7 +66,7 @@ def test_generated_snaps_reach_the_finished_parts_once(ldraw_dir, official_shado
         ldraw_dir,
         work,
         levels=[
-            ["s/7825s02", "s/7835s02", "s/41770as01", "s/43722as01", "s/73110s01", "s/8008s01"],
+            ["7826", "7827", "s/7825s02", "s/7835s02", "s/41770as01", "s/43722as01", "s/73110s01", "s/8008s01"],
             ["7825", "7835", "73110", "8008"],
         ],
         workers=1,
@@ -74,6 +74,8 @@ def test_generated_snaps_reach_the_finished_parts_once(ldraw_dir, official_shado
     parts = open_parts(ldraw_dir, [pack(work)])
     for code, count, y in (
         ("7825", 3, 0),
+        ("7826", 1, 0),
+        ("7827", 1, 0),
         ("7835", 4, 0),
         ("41769", 5, 8),
         ("41770", 5, 8),
@@ -87,10 +89,10 @@ def test_generated_snaps_reach_the_finished_parts_once(ldraw_dir, official_shado
         assert len({(f.position.x, f.position.z) for f in sockets}) == count
         assert all(f.position.y == y and f.profile.sections[0].length == 4 for f in sockets)
         assert all(f.frame.rows[1][1] == -1 for f in sockets)
-        if code in {"7825", "7835"}:
+        if code in {"7825", "7826", "7827", "7835"}:
             studs = [
                 f
-                for f in parts.connections("3623" if count == 3 else "3710")
+                for f in parts.connections({1: "3024", 3: "3623", 4: "3710"}[count])
                 if f.source is ConnectionSource.LDCAD_SHADOW and f.kind is ConnectionKind.STUD and f.position.y == 0
             ]
             assert len(studs) == count

@@ -4,7 +4,7 @@ from ldraw.connection_types import METADATA_SOURCES
 
 from ldraw_shadow.footprint import Faces
 from ldraw_shadow.generator import receptacle_positions
-from ldraw_shadow.rules import narrow_underside, wide_underside
+from ldraw_shadow.rules import isolated_tube, narrow_underside, single_underside, wide_underside
 
 
 @pytest.fixture(scope="module")
@@ -114,6 +114,35 @@ def test_cheese_slopes_use_round_sockets_at_the_origin(parts, faces, code, count
     ]
 
 
+@pytest.mark.parametrize("code", ["54200", "7826", "7827"])
+def test_single_cheese_slopes_match_rolands_socket(parts, faces, official_shadow, code):
+    assert single_underside(parts.geometry(code), faces) == official_snap_lines(official_shadow, "s/54200s01")
+
+
+@pytest.mark.parametrize(
+    "code,shape,depth,y",
+    [
+        ("s/3024s01", "S", 4, 8),
+        ("s/3005s01", "S", 20, 24),
+        ("49307", "S", 6, 0),
+        ("35464", "S", 5, 0),
+        ("7818", "R", 6, 8),
+        ("s/7126s01", "S", 6, 24),
+        ("72046", "R", 4, 8),
+        ("72078", "S", 4, 8),
+    ],
+)
+def test_single_underside_measures_the_opening_and_clear_depth(parts, faces, code, shape, depth, y):
+    lines = single_underside(parts.geometry(code), faces)
+    assert proposed(lines) == {(0, y, 0)}
+    assert f"[secs={shape} 6 {depth}]" in lines[0]
+
+
+@pytest.mark.parametrize("code", ["s/7825s03", "s/72046s01", "20482", "3023b", "7610", "98138", "15470"])
+def test_single_underside_declines_partial_or_open_geometry_and_larger_parts(parts, faces, code):
+    assert single_underside(parts.geometry(code), faces) is None
+
+
 @pytest.mark.parametrize("code", ["s/41770as01", "s/41770bs01"])
 def test_wing_partial_tubes_complete_the_row(parts, faces, code):
     assert proposed(wide_underside(parts.geometry(code), faces)) == {(-10, 8, z) for z in (-30, -10, 10, 30)}
@@ -182,3 +211,71 @@ def test_partial_tubes_follow_mirrors_and_quarter_turns(parts, faces):
     cells = proposed(wide_underside(parts.geometry("73110"), faces))
     assert len(cells) == 24
     assert {(-50, 8, -50), (-50, 8, 50), (50, 8, -50), (50, 8, 50)} <= cells
+
+
+@pytest.mark.parametrize(
+    "code,y,sections",
+    [
+        ("4223", 48, "R 6 36 R 4 12"),
+        ("24947", 32, "R 6 4 R 4 4"),
+        ("7610", 8, "R 6 5 R 4 7"),
+        ("80337", 8, "R 6 5 R 4 7"),
+    ],
+)
+def test_isolated_tubes_stop_at_the_shoulder(parts, faces, code, y, sections):
+    lines = isolated_tube(parts.geometry(code), faces)
+    assert f"0 !LDCAD SNAP_CYL [gender=F] [caps=none] [secs={sections}] [pos=0 {y} 0]" in lines
+    expected = {(0, y, 0)}
+    if code == "4223":
+        expected.update((x, y, z) for x in (-10, 10) for z in (-10, 10))
+    assert proposed(lines) == expected
+
+
+@pytest.mark.parametrize("code", ["3778", "2435", "14769p82"])
+def test_round_bases_use_the_authored_grid_around_the_tube(parts, faces, code):
+    assert proposed(isolated_tube(parts.geometry(code), faces)) == official_receptacles(parts, code)
+
+
+@pytest.mark.parametrize("code,y", [("u9119", 0), ("80677", 8)])
+def test_round_base_with_solid_cap_has_only_four_sockets(parts, faces, code, y):
+    assert proposed(isolated_tube(parts.geometry(code), faces)) == {(x, y, z) for x in (-10, 10) for z in (-10, 10)}
+
+
+def test_isolated_closed_tube_matches_original_round_plate(parts, faces, official_shadow):
+    lines = isolated_tube(parts.geometry("6141"), faces)
+    assert lines and lines[0] in official_snap_lines(official_shadow, "6141")
+
+
+@pytest.mark.parametrize("code", ["3022", "3003", "32008", "3680", "18742", "66961"])
+def test_isolated_tubes_exclude_grid_supports_recesses_and_short_bores(parts, faces, code):
+    assert isolated_tube(parts.geometry(code), faces) is None
+
+
+@pytest.mark.parametrize("code,end_z", [("4784", 120), ("4876", 360)])
+def test_two_independent_rows_at_opposite_ends(parts, faces, code, end_z):
+    sockets = proposed(narrow_underside(parts.geometry(code), faces))
+    assert sockets == {(x, y, z) for x in (-30, -10, 10, 30) for y, z in [(0, 0), (-176, end_z)]}
+
+
+def test_parallel_and_perpendicular_staircase_rows(parts, faces):
+    sockets = proposed(narrow_underside(parts.geometry("2046"), faces))
+    assert sockets == {(x, 0, z) for x in (0, -20) for z in (-30, -10, 10, 30)} | {
+        (x, -176, 70) for x in (-100, -80, -60, -40)
+    }
+
+
+@pytest.mark.parametrize("code", ["27976", "28387", "28466"])
+def test_rows_under_curved_surfaces_use_local_heights(parts, faces, code):
+    cells = proposed(narrow_underside(parts.geometry(code), faces))
+    assert len(cells) == 8
+    assert len({y for x, y, z in cells}) == 2
+
+
+def test_a_mixed_height_part_without_distinct_mouths_is_rejected(parts, faces):
+    assert narrow_underside(parts.geometry("80567"), faces) is None
+
+
+def test_row_depth_clears_the_outer_edge_of_the_stud(parts, faces):
+    lines = narrow_underside(parts.geometry("5842"), faces)
+    assert len(lines) == 2
+    assert all("[secs=S 6 4]" in line for line in lines)

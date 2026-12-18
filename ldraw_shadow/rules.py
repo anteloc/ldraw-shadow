@@ -1,6 +1,7 @@
 """Infer stud connections from the geometry of a part or subpart."""
 
 import math
+import re
 from collections import defaultdict
 
 STUD_PITCH = 20
@@ -12,10 +13,100 @@ OPEN_TUBES = {"stud4", "stud4h", *(f"stud4f{n}{w}" for n in range(1, 6) for w in
 SOLID_PINS = {"stud3", "stud3a"}
 
 
+def single_cell(description):
+    """Cheap shortlist for parts whose socket may be drawn entirely with faces."""
+    name = " ".join(description.split()).lstrip("~")
+    return re.match(r"(?:Brick|Plate|Tile|Rock|Slope Brick \d+) 1 x 1(?: |$)", name) is not None
+
+
+def single_underside(geometry, faces):
+    """Measure a centered 1 x 1 cavity even when it has no tube primitive."""
+    box = geometry.bounds
+    if not box or not single_cell(geometry.description) or not resolved(geometry):
+        return None
+    if (box.min.x, box.max.x, box.min.z, box.max.z) != (-10, 10, -10, 10):
+        return None
+    # A stud23d is the square cavity itself. Other tubes have their own socket conventions.
+    if any(t.name != "stud23d" or not _vertical(t) or t.position.x or t.position.z for t in geometry.receptacles):
+        return None
+    y = box.max.y
+    rim = faces.footprint(geometry.code, y)
+    if not rim.covers([(6.1, 0), (-6.1, 0), (0, 6.1), (0, -6.1)]).all():
+        return None
+    if rim.covers(_circle(0, 0, 5.9)).any():
+        return None
+    # Sample just inside the stud to avoid counting the cavity walls as its roof.
+    points = _circle(0, 0, 3) + _circle(0, 0, STUD_RADIUS - 0.001)[1:]
+    clearance = faces.clearance(geometry.code, y, points)
+    if clearance is None or clearance < STUD_HEIGHT - 1e-6:
+        return None
+    # Roland uses a round four-unit socket on the 31-degree slope despite its square rim.
+    if geometry.description.lstrip("~").startswith("Slope Brick 31 "):
+        return ["0 !LDCAD SNAP_CYL [gender=F] [caps=one] [secs=R 6 4]"] if y == 0 else None
+    depth = math.floor(clearance + 1e-6)
+    corners = [(x, z) for x in (-5.5, 5.5) for z in (-5.5, 5.5)]
+    shape = "R" if rim.covers(corners).any() else "S"
+    return _receptacle_lines({(0, 0)}, y, depth, shape)
+
+
+def isolated_tube(geometry, faces):
+    """Distinguish a free-standing tube from the center of a round base."""
+    if not resolved(geometry) or not geometry.bounds or len(geometry.receptacles) != 1:
+        return None
+    tube = geometry.receptacles[0]
+    if tube.name != "stud4" or not _vertical(tube) or tube.position.x or tube.position.z:
+        return None
+    y = _round(tube.position.y + STUD_HEIGHT * tube.up.y)
+    if y != _round(geometry.bounds.max.y):
+        return None
+    code = geometry.code
+    rim = faces.footprint(code, y)
+    if not rim.covers(_circle(0, 0, 7)[1:]).all() or rim.covers(_circle(0, 0, 5.8)).any():
+        return None
+    if any(rim.covers(_circle(0, 0, r)[1:]).any() for r in (9, 16, 19.5)):
+        return None
+    # A round base holds four studs against an outer ring or four short walls.
+    grid = []
+    walls = rim.covers(_circle(0, 0, 18)[1::2])
+    outer = rim.covers(_circle(0, 0, 21)[1:])
+    if walls.any() or outer.any():
+        if not (walls.all() or outer.all()):
+            return None
+        cells = {(x, z) for x in (-10, 10) for z in (-10, 10)}
+        clearance = faces.clearance(code, y, [p for x, z in cells for p in _circle(x, z, 5.6)])
+        if clearance is None or clearance < STUD_HEIGHT - 1e-6:
+            return None
+        grid = _receptacle_lines(cells, y, min(clearance, STUD_HEIGHT * tube.up.y))
+    # A shoulder can narrow the opening before the end of the tube primitive.
+    ring = _circle(0, 0, 5.8)[1:]
+    depth = faces.clearance(code, y, ring)
+    if depth is None or not STUD_HEIGHT <= _round(depth) <= _round(STUD_HEIGHT * tube.up.y):
+        return None
+    roof = _round(y - depth)
+    cap = faces.footprint(code, roof)
+    if not cap.covers(ring).all():
+        return None
+    center = _circle(0, 0, 3.8)
+    if cap.covers(center).all():
+        if grid:
+            return grid
+        middle = faces.clearance(code, y, center)
+        if middle is None or middle < depth - 1e-6:
+            return None
+        return _receptacle_lines({(0, 0)}, y, depth)
+    if faces.footprint(code).covers(center).any():
+        return None
+    bore = faces.bore_length(code, roof, 4)
+    if not bore:
+        return None
+    sections = f"R 6 {_number(depth)} R 4 {_number(bore)}"
+    return [*grid, f"0 !LDCAD SNAP_CYL [gender=F] [caps=none] [secs={sections}] [pos=0 {_number(y)} 0]"]
+
+
 def wide_underside(geometry, faces, *, exclude=()):
     """Find cells around vertical open tubes, grouped by the local cavity roof and mouth."""
     tubes = geometry.receptacles
-    if not _resolved(geometry) or not tubes or not geometry.bounds:
+    if not resolved(geometry) or not tubes or not geometry.bounds:
         return None
     if any(t.name not in OPEN_TUBES | {"stud4a"} or not _vertical(t) for t in tubes):
         return None
@@ -81,7 +172,7 @@ def _base_grid(faces, code, centers, y):
     return cells
 
 
-def _resolved(geometry):
+def resolved(geometry):
     # A warning about another connector (e.g. a scaled clip) leaves the mesh intact.
     return all(str(d.code).startswith("connection.") for d in geometry.diagnostics)
 
@@ -91,10 +182,10 @@ def _vertical(tube):
 
 
 def narrow_underside(geometry, faces):
-    """Each pin must separate exactly two adjacent sockets on a single grid."""
+    """Each pin must separate two adjacent sockets."""
     box, pins = geometry.bounds, geometry.receptacles
     if (
-        not _resolved(geometry)
+        not resolved(geometry)
         or box is None
         or not pins
         or any(p.name not in SOLID_PINS or not _vertical(p) for p in pins)
@@ -102,7 +193,7 @@ def narrow_underside(geometry, faces):
         return None
     heights = {(_round(p.position.y), _round(p.up.y * STUD_HEIGHT)) for p in pins}
     if len(heights) != 1:
-        return None
+        return _stepped_rows(geometry, faces)
     roof, depth = heights.pop()
     y = _round(roof + depth)
     if abs(y - box.max.y) > 0.001:
@@ -121,6 +212,56 @@ def narrow_underside(geometry, faces):
     if sum(a in cells and b in cells for a, b in pairs) != len(pins):
         return None
     return _receptacle_lines(cells, y, depth, shape="S")
+
+
+def _row_cells(centers):
+    if len(centers) < 2:
+        return None
+    xs, zs = (sorted(set(axis)) for axis in zip(*centers))
+    if len(xs) > 1 and len(zs) > 1:
+        return None
+    axis = xs if len(zs) == 1 else zs
+    if any(b - a not in (STUD_PITCH, 2 * STUD_PITCH) for a, b in zip(axis, axis[1:])):
+        return None
+    dx, dz = (10, 0) if len(zs) == 1 else (0, 10)
+    return {(x + sign * dx, z + sign * dz) for x, z in centers for sign in (-1, 1)}
+
+
+def _stepped_rows(geometry, faces):
+    """Slides and stairs have independent socket rows at different levels."""
+    levels = defaultdict(dict)
+    for pin in geometry.receptacles:
+        y = _round(pin.position.y + pin.up.y * STUD_HEIGHT)
+        center = (_round(pin.position.x), _round(pin.position.z))
+        if center in levels[y]:
+            return None
+        levels[y][center] = _round(pin.position.y)
+    if len(levels) < 2 or abs(max(levels) - geometry.bounds.max.y) > 0.01:
+        return None
+    groups = defaultdict(set)
+    used = set()
+    for y, pins in levels.items():
+        # Pins under a curved roof can vary in length. Separate parallel rows by roof only if needed.
+        rows = [_row_cells(pins)]
+        if not rows[0]:
+            by_roof = defaultdict(list)
+            for center, roof in pins.items():
+                by_roof[roof].append(center)
+            rows = [_row_cells(row) for row in by_roof.values()]
+        rim = faces.footprint(geometry.code, y)
+        for cells in rows:
+            if not cells or used & cells:
+                return None
+            used.update(cells)
+            for x, z in cells:
+                edges = [(x + 8.5, z), (x - 8.5, z), (x, z + 8.5), (x, z - 8.5)]
+                if rim.covers(edges).sum() < 3:
+                    return None
+                depth = faces.clearance(geometry.code, y, _circle(x, z, STUD_RADIUS - 0.001))
+                if depth is None or depth < STUD_HEIGHT - 1e-6:
+                    return None
+                groups[y, math.floor(depth + 1e-6)].add((x, z))
+    return [line for (y, depth), cells in sorted(groups.items()) for line in _receptacle_lines(cells, y, depth, "S")]
 
 
 def _cheese_slope(geometry, faces, centers):
@@ -215,7 +356,7 @@ def _number(value):
 
 def ordinary_studs(geometry, faces):
     """studa has no base edge and no shadow. Only exposed, upright studs qualify."""
-    if not geometry.bounds or not _resolved(geometry):
+    if not geometry.bounds or not resolved(geometry):
         return None
     studs = [s for s in geometry.top_studs if s.name == "studa"]
     if not studs:

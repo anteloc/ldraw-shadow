@@ -35,6 +35,47 @@ class Faces:
         ys = triangles[:, :, 1]
         return Footprint(triangles[(ys.min(axis=1) <= y + 1e-6) & (ys.max(axis=1) > y - depth + 1e-6)])
 
+    def clearance(self, code, y, points):
+        """Shortest vertical distance to the first face above each sample, or None for an open hole."""
+        triangles = self.triangles(code)
+        a, b, c = triangles[:, :, [0, 2]].transpose(1, 0, 2)
+        area = _cross(a, b, c)
+        depths = []
+        for point in np.asarray(points):
+            # Barycentric coordinates give the exact height even on a sloped roof.
+            weights = np.column_stack((_cross(b, c, point), _cross(c, a, point), _cross(a, b, point)))
+            inside = (weights >= -1e-8).all(axis=1) | (weights <= 1e-8).all(axis=1)
+            hit = inside & (np.abs(area) > 1e-9)
+            if not hit.any():
+                return None
+            heights = (weights[hit] * triangles[hit, :, 1]).sum(axis=1) / area[hit]
+            depths.append(y - heights.max())
+        return min(depths)
+
+    def bore_length(self, code, y, radius):
+        """Length of a continuous round wall from a centered opening toward -Y."""
+        triangles = self.triangles(code)
+        radii = np.hypot(triangles[:, :, 0], triangles[:, :, 2])
+        walls = triangles[(abs(radii - radius) < 0.001).all(axis=1)]
+        angles = np.arange(16) * np.pi / 8
+        ring = np.column_stack((radius * np.cos(angles), radius * np.sin(angles)))
+        end = y
+        while len(walls):
+            section = walls[abs(walls[:, :, 1].max(axis=1) - end) < 0.001]
+            if not len(section):
+                break
+            start = section[:, :, 1].min()
+            if start >= end:
+                break
+            # A partial arc doesn't establish a bore. Require a full circle at each end.
+            vertices = section.reshape(-1, 3)
+            for level in (start, end):
+                points = vertices[abs(vertices[:, 1] - level) < 0.001][:, [0, 2]]
+                if not (abs(ring[:, None] - points) < 0.001).all(axis=2).any(axis=1).all():
+                    return 0
+            end = start
+        return y - end
+
     def partial_tubes(self, code):
         self.triangles(code)
         return self.arcs.get(code.lower().replace("\\", "/"), ())
@@ -79,7 +120,7 @@ class Footprint:
     def __init__(self, triangles):
         flat = triangles[:, :, [0, 2]]
         a, b, c = flat[:, 0], flat[:, 1], flat[:, 2]
-        area = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])
+        area = _cross(a, b, c)
         self.triangles = flat[np.abs(area) > 1e-9]  # walls seen from above are lines: no cover
         self.low, self.high = self.triangles.min(axis=1), self.triangles.max(axis=1)
 
@@ -98,4 +139,4 @@ class Footprint:
 
 def _cross(u, v, point):
     """Which side of the edge u -> v the point lies on (sign of the 2D cross product)."""
-    return (v[:, 0] - u[:, 0]) * (point[1] - u[:, 1]) - (v[:, 1] - u[:, 1]) * (point[0] - u[:, 0])
+    return (v[:, 0] - u[:, 0]) * (point[..., 1] - u[:, 1]) - (v[:, 1] - u[:, 1]) * (point[..., 0] - u[:, 0])

@@ -12,8 +12,10 @@ from ldraw.connection_types import METADATA_SOURCES
 from ldraw.errors import PartError
 from ldraw.part_geometry import clear_part_geometry_cache
 
+from ldraw_shadow.footprint import Faces
 from ldraw_shadow.generator import WORKERS, is_receptacle, is_stud
 from ldraw_shadow.library import deferred, open_parts, title
+from ldraw_shadow.rules import single_underside
 
 
 def model_usage(directory, ldraw):
@@ -88,6 +90,7 @@ def _count(features):
 
 def _measure(codes):
     rows = []
+    faces = Faces(_parts)
     for code in codes:
         if "/" in code or not (_parts.library_root / "parts" / f"{code}.dat").is_file():
             rows.append((code, "unresolved", "", "", ""))
@@ -109,7 +112,7 @@ def _measure(codes):
             status = "existing"
         elif (_official / "parts" / f"{code}.dat").is_file():
             status = "kept"
-        elif any(t.up.y > 0 and t.up.x == t.up.z == 0 for t in g.receptacles):
+        elif any(t.up.y > 0 and t.up.x == t.up.z == 0 for t in g.receptacles) or single_underside(g, faces):
             status = "missing"
         elif studs:
             status = "studs-only"

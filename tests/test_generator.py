@@ -2,9 +2,11 @@ from datetime import date
 
 import pytest
 
+from ldraw_shadow.footprint import Faces
 from ldraw_shadow.generator import candidates, generate, generate_all
 from ldraw_shadow.library import open_parts
 from ldraw_shadow.shadow_file import work_copy
+from ldraw_shadow.variants import variant_sockets
 
 TODAY = date(2026, 12, 17)
 
@@ -58,8 +60,8 @@ def test_keeps_an_existing_shadow_file_without_receptacles(ldraw_dir, work):
 
 
 def test_reports_parts_still_missing_receptacles(ldraw_dir, work):
-    # Plate 1 x 1 Round with Ring 3 x 3: no receptacles anywhere, and no cell fits around its tube.
-    assert generate_in(ldraw_dir, work, "7610").status == "missing"
+    # The flipper has a recessed tube that a stud cannot reach.
+    assert generate_in(ldraw_dir, work, "32008").status == "missing"
 
 
 def test_generate_all_runs_levels_in_order_and_counts_inheriting_files(ldraw_dir, work):
@@ -80,8 +82,13 @@ def test_candidates_come_in_dependency_levels(ldraw_dir, official_shadow):
     assert level["s/1746s02"] < level["s/1746s01"]  # ... a subpart after a subpart it uses
     assert level["10040"] < level["10040c01"] < level["10039"]  # ... and a part after parts it uses
     assert {"s/87079s01", "3031"} <= set(level)
-    assert not {"3005", "3024"} & set(level)  # no stud tubes anywhere in their tree
+    assert not {"3005", "3024"} & set(level)  # already use shadowed 1 x 1 subparts
+    assert {"7826", "7827", "7818", "72046", "72078"} <= set(level)
+    assert level["s/7126s01"] < level["7126"]
+    assert "s/3070bata" not in level  # printed letter on a tile
     assert {"2356", "7825"} <= set(level)  # open tubes with fillets; cheese slope on stud3a pins
+    assert level["4508"] < level["4508c01"]
+    assert {"24299p01", "24307p01", "6152aps1"} <= set(level)
     assert {"s/43722as01", "s/43722bs01"} <= set(level)  # renamed wing subparts with partial tubes
 
 
@@ -142,10 +149,7 @@ def test_ordinary_studs_without_base_edges(ldraw_dir, work):
     assert generate_in(ldraw_dir, work, "4739b").status == "covered"
 
 
-def test_donor_with_other_snaps_is_not_copied(ldraw_dir, work):
-    from ldraw_shadow.footprint import Faces
-    from ldraw_shadow.variants import variant_sockets
-
+def test_mixed_includes_and_sliding_connectors_are_not_copied(ldraw_dir, work):
     parts = open_parts(ldraw_dir, [work])
     assert variant_sockets(parts.geometry("45411p01"), Faces(parts), work) is None
 
@@ -171,3 +175,62 @@ def test_wing_donor_must_fit_the_new_geometry(ldraw_dir, work):
     source = work / "parts/s/43722s01.dat"
     source.write_text(source.read_text().replace("-10 8 20", "-10 8 -20"))
     assert generate_in(ldraw_dir, work, "s/43722as01").status == "missing"
+
+
+def test_turntable_reuses_only_the_shared_bases_stud_grid(ldraw_dir, work):
+    report = generate_all(ldraw_dir, work, levels=[["4508"], ["4508c01"]], workers=1)
+    assert [o.status for o in report.outcomes] == ["written", "covered"]
+    assert report.inheriting == ["4508c01"]
+    lines = (work / "parts/4508.dat").read_text().splitlines()
+    assert [s for s in lines if s.startswith("0 !LDCAD")] == [
+        "0 !LDCAD SNAP_CYL [gender=F] [caps=one] [secs=R 6 4] [pos=0 8 0] [grid=C 2 C 2 20 20]"
+    ]
+    assert not (work / "parts/s/3680s01.dat").exists()
+
+
+def test_no_turntable_grid_without_the_authoritative_base(ldraw_dir, work):
+    (work / "parts/3680.dat").unlink()
+    assert generate_in(ldraw_dir, work, "4508").status == "missing"
+
+
+def test_prints_can_change_the_top_or_curved_skin_but_keep_the_socket_region(ldraw_dir, work):
+    parts = open_parts(ldraw_dir, [work])
+    faces = Faces(parts)
+    for code, base in [
+        ("1750p01", "1750"),
+        ("24299p01", "24299"),
+        ("24307p01", "24307"),
+        ("30303pa0", "30303"),
+        ("3065p06", "s/3004s01"),
+        ("6152aps1", "6152a"),
+        ("86500p01", "86500"),
+        ("86500p02", "86500"),
+        ("4742p01", "4742"),
+    ]:
+        lines = variant_sockets(parts.geometry(code), faces, work)
+        assert lines, code
+        original = (work / f"parts/{base}.dat").read_text().splitlines()
+        assert lines[1:] == [
+            s for s in original if "SNAP_CYL" in s and "[gender=F]" in s and ("[secs=R 6 " in s or "[secs=S 6 " in s)
+        ]
+
+
+def test_variant_declines_changes_at_socket_depth(ldraw_dir, work):
+    parts = open_parts(ldraw_dir, [work])
+    assert variant_sockets(parts.geometry("17485p01"), Faces(parts), work) is None
+
+
+def test_turntable_rejects_an_out_of_bounds_grid(ldraw_dir, work):
+    source = work / "parts/3680.dat"
+    source.write_text(source.read_text().replace("[pos=0 8 0]", "[pos=80 8 0]"))
+    assert generate_in(ldraw_dir, work, "4508").status == "missing"
+
+
+def test_prints_reject_transformed_or_indirect_socket_includes(ldraw_dir, work):
+    parts = open_parts(ldraw_dir, [work])
+    faces = Faces(parts)
+    geometry = parts.geometry("3065p06")
+    (work / "parts/s/3065s01.dat").write_text("0 !LDCAD SNAP_INCL [ref=s/3004s01.dat]\n")
+    for include in ("[ref=s/3004s01.dat] [pos=0 4 0]", "[ref=s/3065s01.dat]"):
+        (work / "parts/3065.dat").write_text(f"0 !LDCAD SNAP_INCL {include}\n")
+        assert variant_sockets(geometry, faces, work) is None

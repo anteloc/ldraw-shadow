@@ -37,10 +37,10 @@ def test_rerun_confirms_the_file_and_leaves_it_alone(capsys, ldraw_dir, official
 
 
 def test_generate_fails_for_parts_still_missing_receptacles(capsys, ldraw_dir, official_shadow, tmp_path):
-    status, out = run(capsys, ldraw_dir, official_shadow, tmp_path / "offLibShadow", "s/1751s01", "7610")
+    status, out = run(capsys, ldraw_dir, official_shadow, tmp_path / "offLibShadow", "s/1751s01", "32008")
 
     assert status == 1
-    assert out.splitlines()[-1] == "missing: 7610"
+    assert out.splitlines()[-1] == "missing: 32008"
 
 
 def test_explicit_codes_respect_parents_and_generation_order(capsys, ldraw_dir, official_shadow, tmp_path):

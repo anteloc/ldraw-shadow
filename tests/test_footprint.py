@@ -23,9 +23,23 @@ def test_the_angled_end_cuts_the_cells_the_official_shadow_leaves_out(parts):
     assert not any(footprint.covers(stud_circle(x, -20)).all() for x in (-10, 10))
 
 
-
 def test_the_cavity_ceiling_is_narrower_than_the_outline_at_a_curved_edge(parts):
     faces = Faces(parts)  # Plate 4 x 8 Curved Right: the official shadow leaves out the cell at (70, -10)
 
     assert faces.footprint("713a").covers(stud_circle(70, -10, radius=8)).all()
     assert not faces.footprint("713a", y=4).covers(stud_circle(70, -10, radius=5.9)).all()
+
+
+def test_clearance_follows_the_sloped_roof_and_rejects_open_holes(parts):
+    faces = Faces(parts)
+    assert math.isclose(faces.clearance("54200", 0, [(0, 0)]), 7)
+    assert math.isclose(faces.clearance("54200", 0, [(0, 0), (0, -5.9)]), 4)
+    assert faces.clearance("s/72046s01", 8, [(0, 0), (5, 0)]) is None
+
+
+def test_bore_needs_a_full_wall_and_follows_adjoining_sections(parts):
+    faces = Faces(parts)
+    assert faces.bore_length("7610", 3, 4) == 7
+    triangles = faces.triangles("7610")
+    faces.cache["partial"] = triangles[triangles[:, :, 0].min(axis=1) >= 0]
+    assert faces.bore_length("partial", 3, 4) == 0
