@@ -11,6 +11,7 @@ WALL = 2
 
 OPEN_TUBES = {"stud4", "stud4h", *(f"stud4f{n}{w}" for n in range(1, 6) for w in "nsw")}
 SOLID_PINS = {"stud3", "stud3a"}
+HEAD_TUBES = {"stud4", "stud4a", "stud4h", "stud4oda", "stud16a", "stud16od"}
 
 
 def single_cell(description):
@@ -21,6 +22,44 @@ def single_cell(description):
 
 def hollow_hinge(description):
     return description.lstrip("~").startswith("Door ") and "Hollow Hinge" in description
+
+
+def headwear(description):
+    return re.match(r"~?Minifig (Hair|Helmet|Cap|Headdress|Hood|Hat|Crown|Turban|Wig)\b", description) is not None
+
+
+def head_socket(geometry, faces):
+    """A head stud seats inside the shell, above the bottom of the brim."""
+    code = geometry.code
+    if not geometry.bounds or not resolved(geometry) or len(geometry.receptacles) > 1:
+        return None
+    if code.startswith("s/") and "Half" in geometry.description:
+        return None  # a mirrored half could contribute the same socket twice
+    y = 0
+    if geometry.receptacles:
+        tube = geometry.receptacles[0]
+        if tube.name not in HEAD_TUBES or not _vertical(tube) or tube.position.x or tube.position.z:
+            return None
+        y = _round(tube.position.y + STUD_HEIGHT * tube.up.y)
+    if y == 0:
+        if not headwear(geometry.description) and faces.parts.part(code=code).category != "Minifig Headwear":
+            return None
+    else:
+        # Some objects double as headwear and document the second use in !KEYWORDS.
+        if y <= 0 or y >= geometry.bounds.max.y or "Minifig Headdress" not in faces.parts.part(code=code).keywords:
+            return None
+    if not geometry.receptacles and faces.bore_length(code, y, STUD_RADIUS) < STUD_HEIGHT:
+        return None
+    # Split tubes leave two opposed gaps in the rim.
+    rim = faces.footprint(code, y)
+    if rim.covers(_circle(0, 0, 6.1)[1:]).sum() < 6:
+        return None
+    if faces.opening(code, y, STUD_HEIGHT).covers(_circle(0, 0, 5.8)).any():
+        return None
+    # The straight sides of a standard head have radius 13 from 4 to 17 LDU below the stud.
+    if any(4 <= p.y - y <= 17 and math.hypot(p.x, p.z) < 12.5 for p in geometry.points):
+        return None
+    return _receptacle_lines({(0, 0)}, y, STUD_HEIGHT)
 
 
 def hinge_socket(geometry, faces):
@@ -184,6 +223,43 @@ def supported_grid(geometry, faces):
     if depth is None or depth < STUD_HEIGHT - 1e-6:
         return None
     return _receptacle_lines(cells, y, math.floor(depth + 1e-6))
+
+
+def partial_grid(geometry, faces):
+    """Keep individually supported cells when a rectangular tube grid has open edges."""
+    if not geometry.bounds or not resolved(geometry):
+        return None
+    y = _round(geometry.bounds.max.y)
+    tubes = []
+    for tube in geometry.receptacles:
+        if tube.name == "stud2s" and tube.up.y < 0 and tube.position.y <= y - STUD_HEIGHT:
+            continue  # top stud extensions above the cavity
+        if tube.name not in {"stud4", "stud4a"} or not _vertical(tube):
+            return None
+        tubes.append(tube)
+    if len(tubes) < 4:
+        return None
+    heights = {(_round(t.position.y), _round(t.up.y * STUD_HEIGHT)) for t in tubes}
+    if len(heights) != 1:
+        return None
+    roof, depth = heights.pop()
+    if depth < STUD_HEIGHT or _round(roof + depth) != y:
+        return None
+    centers = {(t.position.x, t.position.z) for t in tubes}
+    if len(centers) != len(tubes) or not _rectangle(centers):
+        return None
+    cells = {(x + dx, z + dz) for x, z in centers for dx in (-10, 10) for dz in (-10, 10)}
+    rim = faces.footprint(geometry.code, y)
+    supported = set()
+    for x, z in fitting_cells(faces, geometry.code, cells, roof, y):
+        # Three consecutive empty samples leave at least a half-circle between contacts.
+        ring = _circle(x, z, STUD_RADIUS + 0.25)[1:]
+        hits = rim.covers(ring + ring[:2])
+        if all(hits[i : i + 3].any() for i in range(len(ring))):
+            supported.add((x, z))
+    if not supported or not _clear_to_roof(faces, geometry.code, supported, y, depth):
+        return None
+    return _receptacle_lines(supported, y, depth)
 
 
 def wide_underside(geometry, faces, *, exclude=()):

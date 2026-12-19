@@ -3,7 +3,7 @@ import csv
 from ldraw_shadow.coverage import model_usage, write_coverage
 from ldraw_shadow.shadow_file import pack, work_copy
 from ldraw_shadow.library import open_parts
-from ldraw_shadow.generator import generate
+from ldraw_shadow.generator import generate, generate_selected
 
 
 def ref(name):
@@ -81,3 +81,22 @@ def test_counts_unique_stud_positions_and_compound_profiles(tmp_path, official_s
         rows = {r["code"]: r for r in csv.DictReader(f, delimiter="\t")}
     for row in rows.values():
         assert row["studs"] == row["sockets"] == "1"
+
+
+def test_duplo_sockets_and_wheel_mounts_have_distinct_coverage(tmp_path, official_shadow, ldraw_dir):
+    work = work_copy(official_shadow, tmp_path / "shadow")
+    models = tmp_path / "models"
+    models.mkdir()
+    codes = ["3437", "40666", "50944p01", "51719", "50951"]
+    (models / "sample.ldr").write_text("".join(ref(c + ".dat") for c in codes))
+    results = generate_selected(ldraw_dir, work, ["3437", "40666", "50944p01", "50951"])
+    write_coverage(models, ldraw_dir, pack(work), official_shadow, workers=1)
+    with (tmp_path / "coverage.tsv").open() as f:
+        rows = {r["code"]: r for r in csv.DictReader(f, delimiter="\t")}
+    for code, count in (("3437", "4"), ("40666", "8")):
+        assert rows[code]["status"] == "existing"
+        assert rows[code]["studs"] == rows[code]["sockets"] == count
+    assert [r.status for r in results[:2]] == ["covered", "covered"]
+    assert rows["50944p01"]["status"] == rows["50951"]["status"] == "generated"
+    assert rows["51719"]["status"] == "inherited"
+    assert rows["50951"]["studs"] == rows["50951"]["sockets"] == "0"

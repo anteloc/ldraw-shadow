@@ -1,4 +1,4 @@
-"""Model-weighted coverage of stud connections, including non-candidate parts."""
+"""Model-weighted connection coverage, including non-candidate parts."""
 
 import csv
 from collections import Counter
@@ -13,9 +13,10 @@ from ldraw.errors import PartError
 from ldraw.part_geometry import clear_part_geometry_cache
 
 from ldraw_shadow.footprint import Faces
-from ldraw_shadow.generator import WORKERS, is_receptacle, is_stud
+from ldraw_shadow.generator import WORKERS, is_duplo_socket, is_receptacle, is_stud
 from ldraw_shadow.library import deferred, open_parts, title
 from ldraw_shadow.rules import single_underside
+from ldraw_shadow.wheels import is_wheel_mount
 
 
 def model_usage(directory, ldraw):
@@ -101,9 +102,11 @@ def _measure(codes):
             rows.append((code, "unresolved", "", "", str(error)))
             continue
         features = [f for f in g.connections if f.source in METADATA_SOURCES]
-        studs = [f for f in features if is_stud(f)]
-        sockets = [f for f in features if is_receptacle(f)]
-        generated = {f.connection_provenance.archive_member for f in studs + sockets} & _additions
+        duplo = g.description.lstrip("~=").startswith("Duplo ")
+        studs = [f for f in features if is_stud(f) or (duplo and is_stud(f, duplo=True))]
+        sockets = [f for f in features if is_receptacle(f) or (duplo and is_duplo_socket(f))]
+        mounts = [f for f in features if is_wheel_mount(f)]
+        generated = {f.connection_provenance.archive_member for f in studs + sockets + mounts} & _additions
         if generated:
             status = "generated" if f"parts/{code}.dat" in generated else "inherited"
         elif deferred(g.description):

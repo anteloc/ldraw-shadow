@@ -96,6 +96,12 @@ def test_candidates_come_in_dependency_levels(ldraw_dir, official_shadow):
     assert level["4610"] < level["4610c01"]
     assert level["30213"] < level["30213d01"]
     assert {"98262", "11127", "s/777s02"} <= set(level)
+    assert level["s/30124bs01"] < level["30124bp01"]
+    assert level["3677"] < level["3677c01p03"]
+    assert {"30171b", "4485b", "30561", "35574", "47406"} <= set(level)
+    assert {"50944", "50944p01", "50951", "3482", "3483"} <= set(level)
+    assert level["50944p01"] < level["51719"]
+    assert max(level["3482"], level["3483"]) < level["3482c01"]
     assert {"24299p01", "24307p01", "6152aps1"} <= set(level)
     assert {"s/43722as01", "s/43722bs01"} <= set(level)  # renamed wing subparts with partial tubes
 
@@ -199,6 +205,17 @@ def test_turntable_reuses_only_the_shared_bases_stud_grid(ldraw_dir, work):
 def test_no_turntable_grid_without_the_authoritative_base(ldraw_dir, work):
     (work / "parts/3680.dat").unlink()
     assert generate_in(ldraw_dir, work, "4508").status == "missing"
+
+
+def test_helmet_variants_inherit_a_single_socket_from_the_base(ldraw_dir, work):
+    codes = ["30124b", "30124bp51", "s/30124bs01"]
+    results = generate_selected(ldraw_dir, work, codes)
+    assert [r.status for r in results] == ["covered", "covered", "written"]
+    parts = open_parts(ldraw_dir, [pack(work)])
+    for code in codes:
+        sockets = [f for f in parts.connections(code) if is_receptacle(f)]
+        assert len(sockets) == 1
+        assert sockets[0].connection_provenance.archive_member == "parts/s/30124bs01.dat"
 
 
 def test_rotor_inherits_both_sockets_on_each_blade(ldraw_dir, work):

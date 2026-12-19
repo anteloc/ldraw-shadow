@@ -1,4 +1,4 @@
-# Stud connection coverage
+# Connection coverage
 
 Build the working shadow library and rank parts by their use in local LDraw models.
 
@@ -39,11 +39,45 @@ For closed tubes it follows the bore to the cap. For a grid below a sloping
 roof it uses the shortest clearance across the grid. These checks use the
 local LDraw library and require no extra software.
 
+To try a shared helmet socket, the beehive, a cockpit and a sound brick, run
+
+```sh
+uv run ldraw-shadow generate s/30124bs01 30124b 30124bp51 35574 47406 3677 3677c01
+```
+
+Both helmets inherit one socket from the same subpart. The generator locates
+the socket inside the shell and checks clearance for the head below it. The
+beehive also fits a minifigure head, with the socket 16 LDU below the origin.
+On the cockpit and sound brick, the generator checks each opening for support
+around the stud and clearance up to the roof. It leaves out loose edges and
+blocked positions.
+
 The generator checks shared geometry before reusing a turntable or printed
 part's sockets. It measures stepped holes and checks each row of studs at
 its own height on stairs and slides. A second run reports `covered` for
 parts that now have sockets. Selected runs repack the archive and leave
 `missing.tsv` and `coverage.tsv` at their last full-run values.
+
+## Wheel rims and tyres
+
+Include both sides of a mount when generating selected parts.
+
+```sh
+uv run ldraw-shadow generate 50944 50944p01 50951 3482 3483 3634
+```
+
+Tyre `50951` fits both `50944` and its printed version `50944p01`. The latter
+also supplies the mount for alias `51719`. Rim `3482` accepts both `3483`
+and `3634`. Generating one part at a time works too. LDCad needs the matching
+mount on both parts to snap them together.
+
+The generator looks for an official assembly that places the rim and tyre at
+the same centre and orientation. It measures the gap between their surfaces
+at 1 LDU intervals along the axle. It skips pairs with more than 0.5 LDU of
+overlap or fewer than two close samples on either side of the centre.
+Each rim gets its own `SNAP_GEN` group. A tyre can belong to several groups.
+Existing shadows, including wheels with other connectors, stay unchanged.
+The CLI uses only the local libraries for these checks.
 
 ## What to check first
 
@@ -53,12 +87,14 @@ should also have underside sockets. Rows are ranked by the number of distinct
 colours, copies and reachable submodels. Moved part numbers are combined.
 
 The `studs` and `sockets` columns count distinct positions and directions in
-the merged metadata, including inherited connections. A zero can be correct.
-For example, many baseplates have studs only.
+the merged metadata, including inherited connections and Duplo-sized studs
+and sockets on Duplo parts. A zero can be correct. Many baseplates have
+studs only. Wheel mounts affect the coverage status and leave both stud
+counts unchanged. A part can appear in a model without using its mount.
 
 | Status | Meaning |
 | --- | --- |
-| `generated`, `inherited` | Added connections come from the part itself or from a file it uses. |
+| `generated`, `inherited` | Added studs, sockets or wheel mounts come from the part itself or from a file it uses. |
 | `existing` | The original library already supplies sockets. |
 | `kept` | An existing part shadow was preserved and no stud socket was detected. |
 | `missing` | The geometry suggests a possible gap in the stud connections. |

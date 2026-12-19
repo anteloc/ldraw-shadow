@@ -6,9 +6,11 @@ from ldraw_shadow.footprint import Faces
 from ldraw_shadow.generator import receptacle_positions
 from ldraw_shadow.rules import (
     capped_tubes,
+    head_socket,
     hinge_socket,
     isolated_tube,
     narrow_underside,
+    partial_grid,
     single_underside,
     supported_grid,
     wide_underside,
@@ -384,3 +386,41 @@ def test_grid_uses_clearance_to_the_lowest_obstruction(parts, faces):
 @pytest.mark.parametrize("code", ["30213", "35574", "10884", "39767", "2598ps1", "2418a"])
 def test_tubes_and_open_rims_do_not_imply_a_grid(parts, faces, code):
     assert supported_grid(parts.geometry(code), faces) is None
+
+
+@pytest.mark.parametrize("code", ["2446", "11255", "3624", "4485", "51283"])
+def test_head_socket_matches_authored_position(parts, faces, code):
+    assert proposed(head_socket(parts.geometry(code), faces)) == official_receptacles(parts, code)
+
+
+@pytest.mark.parametrize("code", ["13792", "s/30124bs01", "30171b", "4485b", "30561", "3201", "20904"])
+def test_headwear_takes_a_stud_inside_the_shell(parts, faces, code):
+    assert head_socket(parts.geometry(code), faces) == [
+        "0 !LDCAD SNAP_CYL [gender=F] [caps=one] [secs=R 6 4] [pos=0 0 0]"
+    ]
+
+
+def test_beehive_uses_the_minifigure_head_seat_in_the_part_instructions(parts, faces):
+    assert proposed(head_socket(parts.geometry("35574"), faces)) == {(0, 16, 0)}
+
+
+@pytest.mark.parametrize("code", ["s/20904s01", "20904ps0", "s/4485bs01", "24067", "92198", "25977", "3901"])
+def test_head_socket_rejects_mirrored_halves_duplicate_tubes_and_unverified_bores(parts, faces, code):
+    assert head_socket(parts.geometry(code), faces) is None
+
+
+def test_cockpit_only_includes_sockets_with_support_around_the_stud(parts, faces):
+    lines = partial_grid(parts.geometry("47406"), faces)
+    assert proposed(lines) == {(x, 0, z) for x in (-30, -10, 10, 30) for z in (10, 30)} | {(-10, 0, -10), (10, 0, -10)}
+    assert all("[secs=R 6 5.25]" in line for line in lines)
+
+
+def test_sound_brick_omits_obstructed_positions(parts, faces):
+    lines = partial_grid(parts.geometry("3677"), faces)
+    assert proposed(lines) == {(x, 0, z) for x in (-30, -10, 10, 30) for z in (-10, 10, 30)} - {(30, 0, 10)}
+    assert all("[secs=R 6 5]" in line for line in lines)
+
+
+@pytest.mark.parametrize("code", ["s/47406s01", "39767", "2418a", "2598ps2", "2426c01", "2582"])
+def test_partial_grid_rejects_single_rows_unsupported_rims_and_sliding_slots(parts, faces, code):
+    assert partial_grid(parts.geometry(code), faces) is None

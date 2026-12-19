@@ -57,7 +57,7 @@ def _generate_all(ldraw, work):
     listing = Path(work).parent / "missing.tsv"
     listing.write_text("".join(f"{code}\t{title(Path(ldraw) / 'parts' / f'{code}.dat')}\n" for code in missing))
     print(", ".join(f"{count} {status}" for status, count in sorted(counts.items())))
-    print(f"{len(report.inheriting)} files inherit receptacles from generated files")
+    print(f"{len(report.inheriting)} files inherit connections from generated files")
     print(f"rules agree with {checked.count('agrees')} of the {len(checked)} covered files they apply to")
     print(f"{len(missing)} files still missing receptacles: {listing}")
     print(f"{len(report.outcomes)} candidate files in {time.monotonic() - start:.0f} s")
