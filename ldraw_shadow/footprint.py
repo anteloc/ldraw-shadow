@@ -52,13 +52,14 @@ class Faces:
             depths.append(y - heights.max())
         return min(depths)
 
-    def bore_length(self, code, y, radius):
-        """Length of a continuous round wall from a centered opening toward -Y."""
+    def bore_length(self, code, y, radius, *, center=(0, 0)):
+        """Length of a continuous round wall from the opening toward -Y."""
         triangles = self.triangles(code)
-        radii = np.hypot(triangles[:, :, 0], triangles[:, :, 2])
+        x, z = center
+        radii = np.hypot(triangles[:, :, 0] - x, triangles[:, :, 2] - z)
         walls = triangles[(abs(radii - radius) < 0.001).all(axis=1)]
         angles = np.arange(16) * np.pi / 8
-        ring = np.column_stack((radius * np.cos(angles), radius * np.sin(angles)))
+        ring = np.column_stack((radius * np.cos(angles), radius * np.sin(angles))) + center
         end = y
         while len(walls):
             section = walls[abs(walls[:, :, 1].max(axis=1) - end) < 0.001]

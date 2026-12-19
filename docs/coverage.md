@@ -26,6 +26,19 @@ Both doors inherit it through intermediate subparts. The turntable, windscreen
 and bed use pin rows or tube grids with unusual depths. The generator checks
 the supporting walls and the clearance to the roof of each socket.
 
+For parts with a recessed pair of sockets or a tube that continues into the
+body, try the rotor, tipper end, leaves, crystal and telephone.
+
+```sh
+uv run ldraw-shadow generate s/2906s01 2906 30022 10884 30213 4610 4610c01
+```
+
+The rotor inherits two sockets from each copy of its blade. The generator
+measures the opening at the blade, even though the hub extends below it.
+For closed tubes it follows the bore to the cap. For a grid below a sloping
+roof it uses the shortest clearance across the grid. These checks use the
+local LDraw library and require no extra software.
+
 The generator checks shared geometry before reusing a turntable or printed
 part's sockets. It measures stepped holes and checks each row of studs at
 its own height on stairs and slides. A second run reports `covered` for

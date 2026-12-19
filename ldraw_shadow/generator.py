@@ -18,6 +18,7 @@ from ldraw_shadow.library import deferred, dependency_levels, descendants, files
 from ldraw_shadow.rules import (
     OPEN_TUBES,
     SOLID_PINS,
+    capped_tubes,
     hinge_socket,
     hollow_hinge,
     isolated_tube,
@@ -25,6 +26,7 @@ from ldraw_shadow.rules import (
     ordinary_studs,
     single_cell,
     single_underside,
+    supported_grid,
     wide_underside,
 )
 from ldraw_shadow.shadow_file import pack, render, write
@@ -37,6 +39,8 @@ RULES = {
     single_underside: set(),
     isolated_tube: {"stud4"},
     hinge_socket: set(),
+    supported_grid: {"stud4a"},
+    capped_tubes: {"stud4a"},
 }
 WORKERS = 8  # measured 3.3x faster on 4 performance + 6 efficiency cores; 10 is no faster
 CHUNK = 20  # most codes per task; neighbours share subparts, so a worker reuses its cache
@@ -214,10 +218,8 @@ def candidates(ldraw_dir, shadow_dir):
             continue
         if not code.startswith("s/") or title(Path(ldraw_dir) / key).startswith("~Wing "):
             keys.add(key)
-    # Include users of turntable bases and groups of three or more no-edge tubes.
-    bases = {k for k, refs in index.items() if refs.count("stud4a.dat") >= 3} | turntables
-    users = files_using(index, {key[6:] for key in bases if key.startswith("parts/")})
-    keys.update(k for k in bases | users if k.startswith("parts/"))
+    users = files_using(index, {key[6:] for key in turntables})
+    keys.update(k for k in turntables | users if k.startswith("parts/"))
     keys -= protected_files(index, shadow_dir)
     return [[key[6:-4] for key in level] for level in dependency_levels(index, keys)]
 

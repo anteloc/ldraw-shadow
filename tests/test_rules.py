@@ -4,7 +4,15 @@ from ldraw.connection_types import METADATA_SOURCES
 
 from ldraw_shadow.footprint import Faces
 from ldraw_shadow.generator import receptacle_positions
-from ldraw_shadow.rules import hinge_socket, isolated_tube, narrow_underside, single_underside, wide_underside
+from ldraw_shadow.rules import (
+    capped_tubes,
+    hinge_socket,
+    isolated_tube,
+    narrow_underside,
+    single_underside,
+    supported_grid,
+    wide_underside,
+)
 
 
 @pytest.fixture(scope="module")
@@ -175,8 +183,8 @@ def test_one_wide_rows_and_corners(parts, faces, code, expected):
     assert proposed(narrow_underside(parts.geometry(code), faces)) == expected
 
 
-@pytest.mark.parametrize("code", ["4218a", "4219a", "s/66956s01"])
-def test_sideways_or_recessed_pins_are_not_rows(parts, faces, code):
+@pytest.mark.parametrize("code", ["4218a", "4219a"])
+def test_sideways_pins_are_not_rows(parts, faces, code):
     assert narrow_underside(parts.geometry(code), faces) is None
 
 
@@ -318,3 +326,61 @@ def test_nonstandard_tubes_require_a_complete_supported_grid(parts, faces, code)
 
 def test_measured_pins_reject_partial_rows(parts, faces):
     assert narrow_underside(parts.geometry("s/60644s01"), faces) is None
+
+
+@pytest.mark.parametrize(
+    "code,expected",
+    [
+        ("s/2906s01", {(40, 8, 0), (60, 8, 0)}),
+        ("30022", {(-10, 69.28, 0), (10, 69.28, 0)}),
+        ("s/66956s01", {(-10, -8, 10), (10, -8, 10)}),
+    ],
+)
+def test_pin_pair_uses_its_own_opening_plane(parts, faces, code, expected):
+    lines = narrow_underside(parts.geometry(code), faces)
+    assert proposed(lines) == expected
+    assert len(lines) == 1 and "[secs=S 6 4]" in lines[0]
+
+
+@pytest.mark.parametrize("code", ["947a", "3488"])
+def test_raised_pin_needs_walls_on_both_sides(parts, faces, code):
+    assert narrow_underside(parts.geometry(code), faces) is None
+
+
+@pytest.mark.parametrize("code", ["3062a", "23714", "13459", "30322"])
+def test_capped_tubes_match_official_sockets(parts, faces, code):
+    assert proposed(capped_tubes(parts.geometry(code), faces)) == official_receptacles(parts, code)
+
+
+@pytest.mark.parametrize("code", ["30213", "11127", "s/777s02"])
+def test_bore_continues_above_the_tube_primitive(parts, faces, code):
+    assert capped_tubes(parts.geometry(code), faces) == [
+        "0 !LDCAD SNAP_CYL [gender=F] [caps=one] [secs=R 6 20] [pos=0 24 0]"
+    ]
+
+
+def test_adjacent_tubes_measure_each_bore_from_its_own_rim(parts, faces):
+    lines = capped_tubes(parts.geometry("10884"), faces)
+    assert proposed(lines) == {(0, 16, 10), (0, 15.998, -10)}
+    assert {line.split("[secs=")[1].split("]")[0] for line in lines} == {"R 6 11.87", "R 6 11.868"}
+
+
+@pytest.mark.parametrize("code", ["35574", "30094", "74169", "4610", "s/4728s02", "13792"])
+def test_capped_tubes_require_free_rims_and_closed_bores(parts, faces, code):
+    assert capped_tubes(parts.geometry(code), faces) is None
+
+
+@pytest.mark.parametrize("code", ["s/3038s01", "s/3039s01", "s/3041s01"])
+def test_grid_under_a_sloped_roof_matches_official_sockets(parts, faces, code):
+    assert proposed(supported_grid(parts.geometry(code), faces)) == official_receptacles(parts, code)
+
+
+def test_grid_uses_clearance_to_the_lowest_obstruction(parts, faces):
+    assert supported_grid(parts.geometry("4610"), faces) == [
+        "0 !LDCAD SNAP_CYL [gender=F] [caps=one] [secs=R 6 5] [pos=0 0 0] [grid=C 2 C 3 20 20]"
+    ]
+
+
+@pytest.mark.parametrize("code", ["30213", "35574", "10884", "39767", "2598ps1", "2418a"])
+def test_tubes_and_open_rims_do_not_imply_a_grid(parts, faces, code):
+    assert supported_grid(parts.geometry(code), faces) is None

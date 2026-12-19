@@ -122,6 +122,70 @@ def isolated_tube(geometry, faces):
     return [*grid, f"0 !LDCAD SNAP_CYL [gender=F] [caps=none] [secs={sections}] [pos=0 {_number(y)} 0]"]
 
 
+def capped_tubes(geometry, faces):
+    """A stud4a can form only the last section of a longer, closed bore."""
+    tubes = geometry.receptacles
+    if not geometry.bounds or not resolved(geometry) or len(tubes) not in (1, 2):
+        return None
+    if not any(t.name == "stud4a" for t in tubes):
+        return None
+    if any(t.name not in {"stud4", "stud4a"} or not _vertical(t) for t in tubes):
+        return None
+    centers = {(t.position.x, t.position.z) for t in tubes}
+    if len(centers) != len(tubes) or not _rectangle(centers):
+        return None
+    mouths = [_round(t.position.y + STUD_HEIGHT * t.up.y) for t in tubes]
+    if max(mouths) - min(mouths) > 0.01:
+        return None
+    if len(tubes) == 1 and mouths[0] != _round(geometry.bounds.max.y):
+        return None
+    # Check for surrounding walls. On a pair the second tube occupies the outer rings.
+    radii = (9, 16, 18, 19.5, 21) if len(tubes) == 1 else (9,)
+    code = geometry.code
+    lines = []
+    for tube, y in zip(tubes, mouths):
+        center = tube.position.x, tube.position.z
+        rim = faces.footprint(code, y)
+        if not rim.covers(_circle(*center, 7)[1:]).all():
+            return None
+        if any(rim.covers(_circle(*center, r)[1:]).any() for r in radii):
+            return None
+        depth = faces.bore_length(code, y, STUD_RADIUS, center=center)
+        if depth < STUD_HEIGHT or not _clear_to_roof(faces, code, {center}, y, depth):
+            return None
+        lines.extend(_receptacle_lines({center}, y, depth))
+    return lines
+
+
+def supported_grid(geometry, faces):
+    """Measure a complete tube grid even when the roof slopes or steps above it."""
+    if not geometry.bounds or not resolved(geometry):
+        return None
+    tubes = [t for t in geometry.receptacles if t.name == "stud4a"]
+    if not tubes or not all(_vertical(t) for t in tubes):
+        return None
+    y = _round(geometry.bounds.max.y)
+    if any(_round(t.position.y + STUD_HEIGHT * t.up.y) != y for t in tubes):
+        return None
+    # A sloped extension at the top of a tube shares its center.
+    for t in geometry.receptacles:
+        if t.name == "stud4a":
+            continue
+        if t.name != "stud4s" or t.up.y >= 0 or not any(t.position == a.position for a in tubes):
+            return None
+    centers = {(t.position.x, t.position.z) for t in tubes}
+    if len(centers) != len(tubes) or not _rectangle(centers):
+        return None
+    cells = _base_grid(faces, geometry.code, centers, y)
+    if not cells:
+        return None
+    points = [p for x, z in cells for p in _circle(x, z, STUD_RADIUS - 0.001)]
+    depth = faces.clearance(geometry.code, y, points)
+    if depth is None or depth < STUD_HEIGHT - 1e-6:
+        return None
+    return _receptacle_lines(cells, y, math.floor(depth + 1e-6))
+
+
 def wide_underside(geometry, faces, *, exclude=()):
     """Find cells around vertical open tubes, grouped by the local cavity roof and mouth."""
     tubes = geometry.receptacles
@@ -228,7 +292,8 @@ def _vertical(tube):
 
 def narrow_underside(geometry, faces):
     """Each pin must separate two adjacent sockets."""
-    box, pins = geometry.bounds, geometry.receptacles
+    box = geometry.bounds
+    pins = [p for p in geometry.receptacles if not (p.name == "stud4" and p.up.y == 0)]
     if (
         not resolved(geometry)
         or box is None
@@ -236,12 +301,16 @@ def narrow_underside(geometry, faces):
         or any(p.name not in SOLID_PINS or not _vertical(p) for p in pins)
     ):
         return None
+    side_tubes = len(pins) != len(geometry.receptacles)
+    if side_tubes and len(pins) != 1:
+        return None
     heights = {(_round(p.position.y), _round(p.up.y * STUD_HEIGHT)) for p in pins}
     if len(heights) != 1:
         return _stepped_rows(geometry, faces)
     roof, depth = heights.pop()
     y = _round(roof + depth)
-    if abs(y - box.max.y) > 0.001:
+    local_pair = side_tubes or abs(y - box.max.y) > 0.001
+    if local_pair and (len(pins) != 1 or depth != STUD_HEIGHT):
         return None
     centers = {(_round(p.position.x), _round(p.position.z)) for p in pins}
     if len(centers) != len(pins):
@@ -260,6 +329,12 @@ def narrow_underside(geometry, faces):
     if depth in (4, 20):
         if len(cells) != len(pins) + 1:
             return None
+        if local_pair:
+            rim = faces.footprint(geometry.code, y)
+            if not all(rim.covers(_circle(x, z, 6.1)[1::2]).all() for x, z in cells):
+                return None
+            if not _clear_to_roof(faces, geometry.code, cells, y, depth):
+                return None
         return _receptacle_lines(cells, y, depth, shape="S")
 
     # Separate parallel rows can share a roof with empty space between them.

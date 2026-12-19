@@ -92,6 +92,10 @@ def test_candidates_come_in_dependency_levels(ldraw_dir, official_shadow):
     assert level["s/92262s02"] < level["92263py0"]
     assert level["30516"] < level["30516c01"]
     assert level["17454"] < level["17454c02"]
+    assert level["s/2906s01"] < level["2906"]
+    assert level["4610"] < level["4610c01"]
+    assert level["30213"] < level["30213d01"]
+    assert {"98262", "11127", "s/777s02"} <= set(level)
     assert {"24299p01", "24307p01", "6152aps1"} <= set(level)
     assert {"s/43722as01", "s/43722bs01"} <= set(level)  # renamed wing subparts with partial tubes
 
@@ -195,6 +199,18 @@ def test_turntable_reuses_only_the_shared_bases_stud_grid(ldraw_dir, work):
 def test_no_turntable_grid_without_the_authoritative_base(ldraw_dir, work):
     (work / "parts/3680.dat").unlink()
     assert generate_in(ldraw_dir, work, "4508").status == "missing"
+
+
+def test_rotor_inherits_both_sockets_on_each_blade(ldraw_dir, work):
+    results = generate_selected(ldraw_dir, work, ["2906", "s/2906s01"])
+    assert [o.status for o in results] == ["covered", "written"]
+    assert not (work / "parts/2906.dat").exists()
+    parts = open_parts(ldraw_dir, [pack(work)])
+    sockets = [f for f in parts.connections("2906") if is_receptacle(f)]
+    assert len(sockets) == 8
+    assert {(f.position.x, f.position.y, f.position.z) for f in sockets} == {
+        point for d in (-60, -40, 40, 60) for point in [(d, 8, 0), (0, 8, d)]
+    }
 
 
 def test_hollow_hinge_reaches_both_doors_and_prints_once(ldraw_dir, work):
