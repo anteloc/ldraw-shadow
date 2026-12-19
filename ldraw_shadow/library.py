@@ -29,7 +29,9 @@ def open_parts(ldraw_dir, shadows=()):
     index = view / "parts.lst"
     if not index.exists() or index.stat().st_mtime < (ldraw_dir / "parts").stat().st_mtime:
         partial = index.with_name(f"parts.lst.{os.getpid()}")
-        partial.write_text("".join(f"{path.name} {title(path)}\n" for path in sorted((ldraw_dir / "parts").glob("*.dat"))))
+        partial.write_text(
+            "".join(f"{path.name} {title(path)}\n" for path in sorted((ldraw_dir / "parts").glob("*.dat")))
+        )
         partial.replace(index)
 
     parts = Parts(index)
@@ -98,8 +100,9 @@ def dependency_levels(index, keys):
     def level(key):
         if key not in depth:
             depth[key] = 0  # guards against reference cycles
-            children = {child for ref in index.get(key, ()) if (child := resolve(index, ref)) in keys}
-            depth[key] = max((1 + level(child) for child in children), default=0)
+            # Unselected intermediates pass through sockets from selected descendants.
+            children = {child for ref in index.get(key, ()) if (child := resolve(index, ref))}
+            depth[key] = max((level(child) + (child in keys) for child in children), default=0)
         return depth[key]
 
     levels = {}

@@ -18,6 +18,8 @@ from ldraw_shadow.library import deferred, dependency_levels, descendants, files
 from ldraw_shadow.rules import (
     OPEN_TUBES,
     SOLID_PINS,
+    hinge_socket,
+    hollow_hinge,
     isolated_tube,
     narrow_underside,
     ordinary_studs,
@@ -28,8 +30,14 @@ from ldraw_shadow.rules import (
 from ldraw_shadow.shadow_file import pack, render, write
 from ldraw_shadow.variants import printed_base, turntable_base, variant_sockets, wing_base, wing_sockets
 
-# Single-cell cavities can be drawn without any stud primitives.
-RULES = {wide_underside: OPEN_TUBES, narrow_underside: SOLID_PINS, single_underside: set(), isolated_tube: {"stud4"}}
+# Single-cell cavities and hinge sockets can be drawn without any stud primitives.
+RULES = {
+    wide_underside: OPEN_TUBES,
+    narrow_underside: SOLID_PINS,
+    single_underside: set(),
+    isolated_tube: {"stud4"},
+    hinge_socket: set(),
+}
 WORKERS = 8  # measured 3.3x faster on 4 performance + 6 efficiency cores; 10 is no faster
 CHUNK = 20  # most codes per task; neighbours share subparts, so a worker reuses its cache
 
@@ -191,7 +199,7 @@ def candidates(ldraw_dir, shadow_dir):
         # A printed letter or pattern fragment often repeats the base part's dimensions in its name.
         if key not in inherited and (not code.startswith("s/") or re.fullmatch(r"s/\d+[a-z]?s\d+", code)):
             description = title(Path(ldraw_dir) / key)
-            if single_cell(description):
+            if single_cell(description) or hollow_hinge(description):
                 keys.add(key)
             if turntable_base(description):
                 turntables.add(key)

@@ -3,9 +3,9 @@ from datetime import date
 import pytest
 
 from ldraw_shadow.footprint import Faces
-from ldraw_shadow.generator import candidates, generate, generate_all
+from ldraw_shadow.generator import candidates, generate, generate_all, generate_selected, is_receptacle
 from ldraw_shadow.library import open_parts
-from ldraw_shadow.shadow_file import work_copy
+from ldraw_shadow.shadow_file import pack, work_copy
 from ldraw_shadow.variants import variant_sockets
 
 TODAY = date(2026, 12, 17)
@@ -88,6 +88,10 @@ def test_candidates_come_in_dependency_levels(ldraw_dir, official_shadow):
     assert "s/3070bata" not in level  # printed letter on a tile
     assert {"2356", "7825"} <= set(level)  # open tubes with fillets; cheese slope on stud3a pins
     assert level["4508"] < level["4508c01"]
+    assert level["s/92262s02"] < level["92262"]
+    assert level["s/92262s02"] < level["92263py0"]
+    assert level["30516"] < level["30516c01"]
+    assert level["17454"] < level["17454c02"]
     assert {"24299p01", "24307p01", "6152aps1"} <= set(level)
     assert {"s/43722as01", "s/43722bs01"} <= set(level)  # renamed wing subparts with partial tubes
 
@@ -191,6 +195,21 @@ def test_turntable_reuses_only_the_shared_bases_stud_grid(ldraw_dir, work):
 def test_no_turntable_grid_without_the_authoritative_base(ldraw_dir, work):
     (work / "parts/3680.dat").unlink()
     assert generate_in(ldraw_dir, work, "4508").status == "missing"
+
+
+def test_hollow_hinge_reaches_both_doors_and_prints_once(ldraw_dir, work):
+    doors = ["92262", "92263", "92262py0", "92263py0", "92262ph1", "92263ph1"]
+    codes = [*doors, "s/92262s02"]
+    outcomes = generate_selected(ldraw_dir, work, codes)
+    assert [o.status for o in outcomes] == ["covered"] * len(doors) + ["written"]
+    assert outcomes[-1].rule == "hinge_socket"
+    assert all(not (work / f"parts/{code}.dat").exists() for code in doors)
+    parts = open_parts(ldraw_dir, [pack(work)])
+    for code in doors:
+        sockets = [f for f in parts.connections(code) if is_receptacle(f)]
+        assert len(sockets) == 1
+        source = "s/58381s02" if code.endswith("ph1") else "s/92262s02"
+        assert sockets[0].connection_provenance.archive_member == f"parts/{source}.dat"
 
 
 def test_prints_can_change_the_top_or_curved_skin_but_keep_the_socket_region(ldraw_dir, work):

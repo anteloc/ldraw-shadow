@@ -18,7 +18,13 @@ its assembly together so the assembly can inherit the new sockets.
 
 ```sh
 uv run ldraw-shadow generate 4508 4508c01 4223 2046 24307p01
+uv run ldraw-shadow generate s/92262s02 92262 92263 30516 17454 4336
 ```
+
+The second command adds the socket at the base of a hollow door hinge.
+Both doors inherit it through intermediate subparts. The turntable, windscreen
+and bed use pin rows or tube grids with unusual depths. The generator checks
+the supporting walls and the clearance to the roof of each socket.
 
 The generator checks shared geometry before reusing a turntable or printed
 part's sockets. It measures stepped holes and checks each row of studs at

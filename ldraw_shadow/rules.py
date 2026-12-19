@@ -19,6 +19,25 @@ def single_cell(description):
     return re.match(r"(?:Brick|Plate|Tile|Rock|Slope Brick \d+) 1 x 1(?: |$)", name) is not None
 
 
+def hollow_hinge(description):
+    return description.lstrip("~").startswith("Door ") and "Hollow Hinge" in description
+
+
+def hinge_socket(geometry, faces):
+    """The bottom of a hollow door hinge has a shallow circular stud socket."""
+    if not hollow_hinge(geometry.description) or not geometry.bounds or not resolved(geometry):
+        return None
+    code, y = geometry.code, geometry.bounds.max.y
+    if faces.bore_length(code, y, STUD_RADIUS) != STUD_HEIGHT:
+        return None
+    rim = faces.footprint(code, y)
+    if not rim.covers(_circle(0, 0, 7)[1:]).all():
+        return None
+    if not _clear_to_roof(faces, code, {(0, 0)}, y, STUD_HEIGHT):
+        return None
+    return _receptacle_lines({(0, 0)}, y, STUD_HEIGHT)
+
+
 def single_underside(geometry, faces):
     """Measure a centered 1 x 1 cavity even when it has no tube primitive."""
     box = geometry.bounds
@@ -113,9 +132,22 @@ def wide_underside(geometry, faces, *, exclude=()):
     groups = defaultdict(set)
     for tube in tubes:
         depth = _round(tube.up.y * STUD_HEIGHT)
-        if depth not in (4, 20):
-            return None
         groups[_round(tube.position.y), depth].add((_round(tube.position.x), _round(tube.position.z)))
+
+    if any(depth not in (4, 20) for roof, depth in groups):
+        if len(groups) != 1 or len(tubes) < 2 or any(t.name != "stud4" for t in tubes):
+            return None
+        (roof, depth), centers = groups.popitem()
+        y = _round(roof + depth)
+        if depth < STUD_HEIGHT or y != _round(geometry.bounds.max.y):
+            return None
+        if len(centers) != len(tubes) or not _rectangle(centers):
+            return None
+        cells = _base_grid(faces, geometry.code, centers, y)
+        if not cells or not _clear_to_roof(faces, geometry.code, cells, y, depth):
+            return None
+        cells = {(x, z) for x, z in cells if (x, y, z) not in exclude}
+        return _receptacle_lines(cells, y, depth) if cells else None
 
     if all(t.name == "stud4a" for t in tubes):
         y = _round(geometry.bounds.max.y)
@@ -155,7 +187,7 @@ def _rectangle(centers):
 
 
 def _base_grid(faces, code, centers, y):
-    """stud4a often continues into a slope. Verify the whole base at the open end."""
+    """Verify the perimeter walls and every opening of a rectangular tube grid."""
     cells = {(x + dx, z + dz) for x, z in centers for dx in (-10, 10) for dz in (-10, 10)}
     rim = faces.footprint(code, y)
     edges = [
@@ -170,6 +202,19 @@ def _base_grid(faces, code, centers, y):
     if any(opening.covers(_circle(x, z, 5.6)).any() for x, z in cells):
         return None
     return cells
+
+
+def _clear_to_roof(faces, code, cells, y, depth):
+    """Check that the measured depth reaches a flat roof across every stud."""
+    roof = faces.footprint(code, _round(y - depth))
+    for x, z in cells:
+        points = _circle(x, z, STUD_RADIUS - 0.001)
+        if not roof.covers(points).all():
+            return False
+        clearance = faces.clearance(code, y, points)
+        if clearance is None or abs(clearance - depth) > 0.001:
+            return False
+    return True
 
 
 def resolved(geometry):
@@ -203,15 +248,36 @@ def narrow_underside(geometry, faces):
         return None
     if (roof, depth) == (-4.6, 4.6):
         return _cheese_slope(geometry, faces, centers)
-    if depth not in (4, 20):
+    if depth < STUD_HEIGHT:
         return None
     pairs = [((x - dx, z - dz), (x + dx, z + dz)) for x, z in centers for dx, dz in ((10, 0), (0, 10))]
     cells = fitting_cells(faces, geometry.code, {c for pair in pairs for c in pair}, roof, y)
-    if len(cells) != len(pins) + 1 or len({(x % 20, z % 20) for x, z in cells}) != 1:
+    if len({(x % 20, z % 20) for x, z in cells}) != 1:
         return None
-    if sum(a in cells and b in cells for a, b in pairs) != len(pins):
+    fitting = [(a, b) for a, b in pairs if a in cells and b in cells]
+    if len(fitting) != len(pins):
         return None
-    return _receptacle_lines(cells, y, depth, shape="S")
+    if depth in (4, 20):
+        if len(cells) != len(pins) + 1:
+            return None
+        return _receptacle_lines(cells, y, depth, shape="S")
+
+    # Separate parallel rows can share a roof with empty space between them.
+    rows = defaultdict(set)
+    a, b = fitting[0]
+    fixed = 0 if a[0] == b[0] else 1
+    for a, b in fitting:
+        if a[fixed] != b[fixed]:
+            return None
+        rows[a[fixed]].update((a, b))
+    if set().union(*rows.values()) != cells or not all(_rectangle(row) for row in rows.values()):
+        return None
+    rim = faces.footprint(geometry.code, y)
+    if not all(rim.covers(_circle(x, z, 8.5)[1::2]).all() for x, z in cells):
+        return None
+    if not _clear_to_roof(faces, geometry.code, cells, y, depth):
+        return None
+    return [line for _, row in sorted(rows.items()) for line in _receptacle_lines(row, y, depth, "S")]
 
 
 def _row_cells(centers):

@@ -4,7 +4,7 @@ from ldraw.connection_types import METADATA_SOURCES
 
 from ldraw_shadow.footprint import Faces
 from ldraw_shadow.generator import receptacle_positions
-from ldraw_shadow.rules import isolated_tube, narrow_underside, single_underside, wide_underside
+from ldraw_shadow.rules import hinge_socket, isolated_tube, narrow_underside, single_underside, wide_underside
 
 
 @pytest.fixture(scope="module")
@@ -31,6 +31,7 @@ def proposed(snap_lines):
         *("s/26603s01", "s/69729s01", "s/87079s01", "s/90498s01"),  # tiles
         *("3020", "3031", "3958", "11212", "3026"),  # plates
         "s/3001s01",  # brick 2 x 4: R 6 20 at y = 24
+        "6213",  # brick 2 x 6 x 3: a complete 68 LDU deep grid
         "30072",  # brick 12 x 24: open tubes with 4 fillets (stud4f4n)
     ],
 )
@@ -62,7 +63,6 @@ def test_tile_4x4_without_face(parts, faces):
     "code",
     [
         "4595",  # brick 1 x 2 x 0.667: a 2/3 brick body
-        "6213",  # brick 2 x 6 x 3: taller parts are left out for now
         "3794b",  # jumper: solid stud3 pins, not open tubes
         "60474",  # round with hole: a stud18a under the hole
         "u9033",  # tubes turned off the stud grid
@@ -279,3 +279,42 @@ def test_row_depth_clears_the_outer_edge_of_the_stud(parts, faces):
     lines = narrow_underside(parts.geometry("5842"), faces)
     assert len(lines) == 2
     assert all("[secs=S 6 4]" in line for line in lines)
+
+
+@pytest.mark.parametrize("code", ["s/92262s02", "92262", "92263", "92262py0", "92263py0"])
+def test_hollow_door_matches_the_authored_hinge_on_the_printed_door(parts, faces, code):
+    lines = hinge_socket(parts.geometry(code), faces)
+    assert lines == ["0 !LDCAD SNAP_CYL [gender=F] [caps=one] [secs=R 6 4] [pos=0 48 0]"]
+    assert proposed(lines) == official_receptacles(parts, "92262ph1")
+
+
+@pytest.mark.parametrize("code", ["3188", "s/777s02", "s/58381s04"])
+def test_hinge_needs_a_shallow_round_socket_on_a_door(parts, faces, code):
+    assert hinge_socket(parts.geometry(code), faces) is None
+
+
+def test_parallel_deep_pin_rows_leave_the_center_open(parts, faces):
+    lines = narrow_underside(parts.geometry("30516"), faces)
+    assert len(lines) == 2
+    assert proposed(lines) == {(x, 32, z) for x in (-30, 30) for z in (-30, -10, 10, 30)}
+    assert all("[secs=S 6 28]" in line for line in lines)
+
+
+def test_fractional_pin_depth_is_preserved(parts, faces):
+    lines = narrow_underside(parts.geometry("17454"), faces)
+    assert lines == ["0 !LDCAD SNAP_CYL [gender=F] [caps=one] [secs=S 6 5.25] [pos=0 48 0] [grid=C 4 1 20 0]"]
+
+
+def test_measured_tube_grid_stops_at_the_walls_of_the_bed(parts, faces):
+    lines = wide_underside(parts.geometry("4336"), faces)
+    assert proposed(lines) == {(x, 0, z) for x in (-10, 10) for z in range(-50, 51, 20)}
+    assert all("[secs=R 6 16]" in line for line in lines)
+
+
+@pytest.mark.parametrize("code", ["39767", "30338", "16685"])
+def test_nonstandard_tubes_require_a_complete_supported_grid(parts, faces, code):
+    assert wide_underside(parts.geometry(code), faces) is None
+
+
+def test_measured_pins_reject_partial_rows(parts, faces):
+    assert narrow_underside(parts.geometry("s/60644s01"), faces) is None
