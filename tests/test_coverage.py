@@ -100,3 +100,19 @@ def test_duplo_sockets_and_wheel_mounts_have_distinct_coverage(tmp_path, officia
     assert rows["50944p01"]["status"] == rows["50951"]["status"] == "generated"
     assert rows["51719"]["status"] == "inherited"
     assert rows["50951"]["studs"] == rows["50951"]["sockets"] == "0"
+
+
+def test_hinges_count_as_coverage_without_adding_studs_or_sockets(tmp_path, official_shadow, ldraw_dir):
+    work = work_copy(official_shadow, tmp_path / "shadow")
+    generate_selected(ldraw_dir, work, ["60602", "s/30298s01"])
+    models = tmp_path / "models"
+    models.mkdir()
+    (models / "sample.ldr").write_text(ref("60602.dat") + ref("30298.dat"))
+    write_coverage(models, ldraw_dir, pack(work), official_shadow, workers=1)
+    with (tmp_path / "coverage.tsv").open() as stream:
+        rows = {r["code"]: r for r in csv.DictReader(stream, delimiter="\t")}
+    assert rows["60602"]["status"] == "generated"
+    assert rows["30298"]["status"] == "inherited"
+    assert rows["60602"]["studs"] == "0"
+    assert rows["30298"]["studs"] == "4"
+    assert all(r["sockets"] == "0" for r in rows.values())

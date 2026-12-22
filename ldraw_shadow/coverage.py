@@ -8,7 +8,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from ldraw import load_model
-from ldraw.connection_types import METADATA_SOURCES
+from ldraw.connection_types import METADATA_SOURCES, ConnectionKind
 from ldraw.errors import PartError
 from ldraw.part_geometry import clear_part_geometry_cache
 
@@ -105,7 +105,7 @@ def _measure(codes):
         duplo = g.description.lstrip("~=").startswith("Duplo ")
         studs = [f for f in features if is_stud(f) or (duplo and is_stud(f, duplo=True))]
         sockets = [f for f in features if is_receptacle(f) or (duplo and is_duplo_socket(f))]
-        mounts = [f for f in features if is_wheel_mount(f)]
+        mounts = [f for f in features if is_wheel_mount(f) or f.kind is ConnectionKind.HINGE]
         generated = {f.connection_provenance.archive_member for f in studs + sockets + mounts} & _additions
         if generated:
             status = "generated" if f"parts/{code}.dat" in generated else "inherited"

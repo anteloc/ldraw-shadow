@@ -11,6 +11,8 @@ from ldraw.pieces import Piece
 
 # pyldraw3 expands stud groups but does not list these arcs as studs.
 TUBE_ARCS = {"1-4stud4", "2-4stud4", "3-4stud4", "1-8stud4", "3-16stud4"}
+# Local Z of the click hinge pivot, measured from each primitive's origin.
+CLICK_PIVOTS = {"clh4": 4, "clh7": 4, "clh10": 4, "clh11": 4, "clh14": 10, "clh15": -10}
 NO_TRIANGLES = np.empty((0, 3, 3))
 
 
@@ -21,6 +23,7 @@ class Faces:
         self.parts = parts
         self.cache = {}
         self.arcs = {}
+        self.fingers = {}
 
     def footprint(self, code, y=None):
         """The part's outline from above or, given ``y``, only its horizontal faces at that height."""
@@ -81,6 +84,10 @@ class Faces:
         self.triangles(code)
         return self.arcs.get(code.lower().replace("\\", "/"), ())
 
+    def click_fingers(self, code):
+        self.triangles(code)
+        return self.fingers.get(code.lower().replace("\\", "/"), ())
+
     def triangles(self, code, visiting=frozenset()):
         key = code.replace("\\", "/").lower()
         if key in self.cache:
@@ -93,6 +100,7 @@ class Faces:
             return NO_TRIANGLES  # unresolvable subfile, skipped like pyldraw3 does
         triangles = []
         arcs = []
+        fingers = []
         for obj in objects:
             if isinstance(obj, Triangle | Quadrilateral):
                 points = np.array([(p.x, p.y, p.z) for p in obj.points], dtype=float)
@@ -110,6 +118,12 @@ class Faces:
                         arcs.append((position, -matrix[:, 1]))
                     for center, up in self.arcs.get(name, ()):
                         arcs.append((matrix @ center + position, matrix @ up))
+                    if name in CLICK_PIVOTS:
+                        fingers.append((name, position, matrix))
+                    for finger, offset, frame in self.fingers.get(name, ()):
+                        fingers.append((finger, matrix @ offset + position, matrix @ frame))
+        if fingers:
+            self.fingers[key] = fingers
         self.arcs[key] = arcs
         self.cache[key] = np.array(triangles).reshape(-1, 3, 3) if triangles else NO_TRIANGLES
         return self.cache[key]

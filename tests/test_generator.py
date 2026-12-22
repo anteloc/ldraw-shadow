@@ -101,6 +101,9 @@ def test_candidates_come_in_dependency_levels(ldraw_dir, official_shadow):
     assert {"30171b", "4485b", "30561", "35574", "47406"} <= set(level)
     assert {"50944", "50944p01", "50951", "3482", "3483"} <= set(level)
     assert level["50944p01"] < level["51719"]
+    assert level["s/30298s01"] < level["30298"]
+    assert level["60602"] < level["60593c01"]
+    assert {"30394", "47508", "4034", "53923"} <= set(level)
     assert max(level["3482"], level["3483"]) < level["3482c01"]
     assert {"24299p01", "24307p01", "6152aps1"} <= set(level)
     assert {"s/43722as01", "s/43722bs01"} <= set(level)  # renamed wing subparts with partial tubes

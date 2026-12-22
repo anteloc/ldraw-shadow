@@ -79,6 +79,30 @@ Each rim gets its own `SNAP_GEN` group. A tyre can belong to several groups.
 Existing shadows, including wheels with other connectors, stay unchanged.
 The CLI uses only the local libraries for these checks.
 
+## Window panes and click hinges
+
+```sh
+uv run ldraw-shadow generate 60602 4034 30394 47508 50747p01
+uv run ldraw-shadow generate s/30298s01 30298 s/54662s01 54662 30625
+```
+
+Pane `60602` pivots between its rounded tabs in frame `60593`. Train window
+glass `4034` has side pins that fit frames `4033` and `6556`. The generator
+checks the shape, spacing and direction of both tabs. It skips panes such
+as `4862` that lack a clear pivot.
+
+The buckets `30394` and `47508` take a single locking finger such as the one
+on `30364`. A dual hinge needs two opposing halves on the same axis. Scaled
+or incomplete fingers are skipped. The printed windscreen `50747p01` shares
+the hinge geometry of `50747` and uses its original `SNAP_FGR` settings.
+Those hinges have no group name. The parts fit geometrically, but pyldraw3
+rejects pairing either windscreen with the named `lckHng` group on `30364`.
+
+Include shared subparts in a selected run so their users inherit the pivots.
+Each half of windscreen `30298` supplies one complete hinge. Each half of
+panel `30625` supplies one finger, so the generator writes the hinge on the
+assembled panel.
+
 ## What to check first
 
 Filter `coverage.tsv` by `missing`, then review `studs-only` for parts that
@@ -89,12 +113,12 @@ colours, copies and reachable submodels. Moved part numbers are combined.
 The `studs` and `sockets` columns count distinct positions and directions in
 the merged metadata, including inherited connections and Duplo-sized studs
 and sockets on Duplo parts. A zero can be correct. Many baseplates have
-studs only. Wheel mounts affect the coverage status and leave both stud
+studs only. Wheel mounts and hinges affect the coverage status and leave both stud
 counts unchanged. A part can appear in a model without using its mount.
 
 | Status | Meaning |
 | --- | --- |
-| `generated`, `inherited` | Added studs, sockets or wheel mounts come from the part itself or from a file it uses. |
+| `generated`, `inherited` | Added studs, sockets, wheel mounts or hinges come from the part itself or from a file it uses. |
 | `existing` | The original library already supplies sockets. |
 | `kept` | An existing part shadow was preserved and no stud socket was detected. |
 | `missing` | The geometry suggests a possible gap in the stud connections. |

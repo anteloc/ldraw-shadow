@@ -9,11 +9,12 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from ldraw.connection_metadata import parse_ldcad_text
-from ldraw.connection_types import METADATA_SOURCES, ConnectionRole, CylindricalProfile, SectionShape
+from ldraw.connection_types import METADATA_SOURCES, ConnectionKind, ConnectionRole, CylindricalProfile, SectionShape
 from ldraw.errors import PartError
 from ldraw.part_geometry import clear_part_geometry_cache
 
-from ldraw_shadow.footprint import Faces
+from ldraw_shadow.footprint import CLICK_PIVOTS, Faces
+from ldraw_shadow.hinges import WINDOW_TABS, click_hinge, pane_candidate, window_pane
 from ldraw_shadow.library import deferred, dependency_levels, descendants, files_using, open_parts, subfile_index, title
 from ldraw_shadow.rules import (
     HEAD_TUBES,
@@ -78,8 +79,8 @@ def _normalize(code):
     return code.lower().replace("\\", "/").removesuffix(".dat")
 
 
-def _generated_socket(feature, work, written):
-    """Recognize sockets from this run or an earlier run in the same working copy."""
+def _generated_feature(feature, work, written):
+    """Recognize features from this run or an earlier run in the same working copy."""
     origin = feature.connection_provenance
     if origin.archive_member in written:
         return True
@@ -109,6 +110,9 @@ def generate(parts, code, work, *, today=None, faces=None, protected=None, writt
         return Outcome(code, "covered")
     sockets = [f for f in metadata if is_receptacle(f)]
     authored = receptacle_positions(sockets)
+    hinges = [f for f in metadata if f.kind is ConnectionKind.HINGE]
+    if not authored and any(_generated_feature(f, work, written) for f in hinges):
+        return Outcome(code, "covered")
     own = work / "parts" / f"{code}.dat"
     if not authored and own.exists():
         if any(is_stud(f) for f in metadata) and any(s.name == "studa" for s in geometry.top_studs):
@@ -146,7 +150,7 @@ def generate(parts, code, work, *, today=None, faces=None, protected=None, writt
             rule == "wide_underside"
             and authored < proposed
             and not own.exists()
-            and all(_generated_socket(f, work, written) for f in sockets)
+            and all(_generated_feature(f, work, written) for f in sockets)
         ):
             lines = wide_underside(geometry, faces, exclude=authored)
         else:
@@ -159,6 +163,13 @@ def generate(parts, code, work, *, today=None, faces=None, protected=None, writt
             if not lines:
                 rule = "ordinary_studs"
             lines = (lines or []) + studs
+    if not lines and hinges and any(f.group == "click_hinge" for f in geometry.connections):
+        return Outcome(code, "covered")
+    if not lines and not hinges:
+        if lines := click_hinge(geometry, faces):
+            rule = "click_hinge"
+        elif lines := window_pane(geometry, faces):
+            rule = "window_pane"
     if not lines:
         return Outcome(code, "missing")
     if protected is None:
@@ -212,11 +223,12 @@ def candidates(ldraw_dir, shadow_dir):
     """Process eligible subfiles before their users, including eligible printed variants."""
     index = _index(Path(ldraw_dir).resolve())
     primitives = {f"{name}.dat" for names in RULES.values() for name in names} | {"studa.dat"}
+    primitives.update(f"{name}.dat" for name in CLICK_PIVOTS)
     keys = {k for k in files_using(index, primitives) if k.startswith("parts/")}
     shadow_parts = Path(shadow_dir) / "parts"
     shadowed = {path.relative_to(shadow_parts).as_posix() for path in shadow_parts.rglob("*.dat")}
     inherited = files_using(index, shadowed)
-    turntables = set()
+    bases = set()
     for key, refs in index.items():
         if not key.startswith("parts/"):
             continue
@@ -230,8 +242,10 @@ def candidates(ldraw_dir, shadow_dir):
                 or (headwear(description) and "4-4cylo.dat" in refs)
             ):
                 keys.add(key)
-            if turntable_base(description):
-                turntables.add(key)
+            if turntable_base(description) or (
+                pane_candidate(description) and any(f"{name}.dat" in refs for name in WINDOW_TABS)
+            ):
+                bases.add(key)
         base = printed_base(code)
         if base:
             original = index.get(f"parts/{base}.dat", ())
@@ -244,7 +258,7 @@ def candidates(ldraw_dir, shadow_dir):
         if not code.startswith("s/") or title(Path(ldraw_dir) / key).startswith("~Wing "):
             keys.add(key)
     protected = protected_files(index, shadow_dir)
-    bases = turntables | {f"parts/{code}.dat" for code in wheel_mounts(ldraw_dir, shadow_dir, protected)}
+    bases.update(f"parts/{code}.dat" for code in wheel_mounts(ldraw_dir, shadow_dir, protected))
     users = files_using(index, {key[6:] for key in bases})
     keys.update(k for k in bases | users if k.startswith("parts/"))
     keys -= protected
