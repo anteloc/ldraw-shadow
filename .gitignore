@@ -27,4 +27,7 @@ _prompts-local/
 .qwen/
 
 # Reproducible description-table snapshot for regex searches.
-/data/parts-descriptions-full.tsv
+data/parts-descriptions-full.tsv
+data/categories
+data/offLibShadow 
+data/ldraw-info.db

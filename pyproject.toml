@@ -1,5 +1,26 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
 [project]
-name = "ldraw-template"
+name = "ldraw-shadow"
 version = "0.1.0"
+description = "Generate LDCad shadow files (connector metadata) for LDraw parts"
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+    "pyldraw3==1.7.0",
+]
+
+[project.scripts]
+ldraw-shadow = "ldraw_shadow.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["ldraw_shadow*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
