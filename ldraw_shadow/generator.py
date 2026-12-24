@@ -14,8 +14,9 @@ from ldraw.errors import PartError
 from ldraw.part_geometry import clear_part_geometry_cache
 
 from ldraw_shadow.footprint import CLICK_PIVOTS, Faces
-from ldraw_shadow.hinges import WINDOW_TABS, click_hinge, pane_candidate, window_pane
+from ldraw_shadow.hinges import WINDOW_TABS, click_hinge, pane_candidate, visor, visor_candidate, window_pane
 from ldraw_shadow.library import deferred, dependency_levels, descendants, files_using, open_parts, subfile_index, title
+from ldraw_shadow.mechanical import mechanical, mechanical_candidate, znap
 from ldraw_shadow.rules import (
     HEAD_TUBES,
     OPEN_TUBES,
@@ -111,7 +112,7 @@ def generate(parts, code, work, *, today=None, faces=None, protected=None, writt
     sockets = [f for f in metadata if is_receptacle(f)]
     authored = receptacle_positions(sockets)
     hinges = [f for f in metadata if f.kind is ConnectionKind.HINGE]
-    if not authored and any(_generated_feature(f, work, written) for f in hinges):
+    if not authored and any(_generated_feature(f, work, written) for f in metadata if not is_stud(f)):
         return Outcome(code, "covered")
     own = work / "parts" / f"{code}.dat"
     if not authored and own.exists():
@@ -170,6 +171,12 @@ def generate(parts, code, work, *, today=None, faces=None, protected=None, writt
             rule = "click_hinge"
         elif lines := window_pane(geometry, faces):
             rule = "window_pane"
+        elif lines := visor(geometry, faces):
+            rule = "visor"
+        elif lines := znap(geometry, faces):
+            rule = "znap"
+        elif not metadata and (lines := mechanical(geometry, faces)):
+            rule = "mechanical"
     if not lines:
         return Outcome(code, "missing")
     if protected is None:
@@ -228,6 +235,7 @@ def candidates(ldraw_dir, shadow_dir):
     shadow_parts = Path(shadow_dir) / "parts"
     shadowed = {path.relative_to(shadow_parts).as_posix() for path in shadow_parts.rglob("*.dat")}
     inherited = files_using(index, shadowed)
+    axle_teeth = files_using(index, {"axlehol6.dat"})
     bases = set()
     for key, refs in index.items():
         if not key.startswith("parts/"):
@@ -242,8 +250,13 @@ def candidates(ldraw_dir, shadow_dir):
                 or (headwear(description) and "4-4cylo.dat" in refs)
             ):
                 keys.add(key)
-            if turntable_base(description) or (
-                pane_candidate(description) and any(f"{name}.dat" in refs for name in WINDOW_TABS)
+            if (
+                key in axle_teeth
+                or description.startswith("Znap ")
+                or visor_candidate(code, description)
+                or mechanical_candidate(description, refs, Path(ldraw_dir) / key)
+                or turntable_base(description)
+                or (pane_candidate(description) and any(f"{name}.dat" in refs for name in WINDOW_TABS))
             ):
                 bases.add(key)
         base = printed_base(code)

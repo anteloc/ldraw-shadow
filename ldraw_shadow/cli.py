@@ -8,6 +8,7 @@ from pathlib import Path
 
 from ldraw_shadow.coverage import write_coverage
 from ldraw_shadow.generator import candidates, generate_all, generate_selected
+from ldraw_shadow.inventory import write_inventory
 from ldraw_shadow.library import title
 from ldraw_shadow.shadow_file import pack, work_copy
 
@@ -23,7 +24,19 @@ def main(argv=None):
     gen.add_argument("--shadow", default="data/offLibShadow", help="official shadow library (read only)")
     gen.add_argument("--work", default="work/offLibShadow", help="working copy that receives new files")
     gen.add_argument("--models", type=Path, help="rank coverage by distinct LDraw models in this folder (with --all)")
+    coverage = commands.add_parser("coverage", help="measure shadow coverage of individual parts")
+    coverage.add_argument("--ldraw", type=Path, default=Path("data/ldraw"), help="official LDraw library")
+    coverage.add_argument("--work", type=Path, default=Path("work/offLibShadow"), help="existing working shadow folder")
+    coverage.add_argument("--models", type=Path, help="rank uncovered parts by usage in these models")
     args = parser.parse_args(argv)
+    if args.command == "coverage":
+        if not (args.ldraw / "parts").is_dir():
+            parser.error("--ldraw must contain a parts folder")
+        if not args.work.is_dir() or not Path(f"{args.work}.csl").is_file():
+            parser.error("--work needs a working shadow folder and its .csl archive. Run generate first.")
+        if args.models and not args.models.is_dir():
+            parser.error("--models must be a directory")
+        return write_inventory(args.ldraw, args.work, args.models)
     if args.models and not (args.all and args.models.is_dir()):
         parser.error("--models requires --all and an existing directory")
     for library in (args.shadow, args.ldraw):
@@ -59,7 +72,7 @@ def _generate_all(ldraw, work):
     print(", ".join(f"{count} {status}" for status, count in sorted(counts.items())))
     print(f"{len(report.inheriting)} files inherit connections from generated files")
     print(f"rules agree with {checked.count('agrees')} of the {len(checked)} covered files they apply to")
-    print(f"{len(missing)} files still missing receptacles: {listing}")
+    print(f"Unmatched candidates ({len(missing)}): {listing}")
     print(f"{len(report.outcomes)} candidate files in {time.monotonic() - start:.0f} s")
     return 1 if counts["error"] else 0
 

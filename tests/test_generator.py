@@ -102,6 +102,11 @@ def test_candidates_come_in_dependency_levels(ldraw_dir, official_shadow):
     assert {"50944", "50944p01", "50951", "3482", "3483"} <= set(level)
     assert level["50944p01"] < level["51719"]
     assert level["s/30298s01"] < level["30298"]
+    assert level["s/40620s01"] < level["14682"] < level["65571"]
+    assert {"2994", "6580a", "u9068", "30285", "33057", "4324", "11100"} <= set(level)
+    assert {"30133", "30091", "26073p01", "1613", "94725", "96491"} <= set(level)
+    assert {"32210", "32213", "32225", "30090", "2447b", "61190f", "33322", "14045"} <= set(level)
+    assert level["32228"] < level["76319"]
     assert level["60602"] < level["60593c01"]
     assert {"30394", "47508", "4034", "53923"} <= set(level)
     assert max(level["3482"], level["3483"]) < level["3482c01"]

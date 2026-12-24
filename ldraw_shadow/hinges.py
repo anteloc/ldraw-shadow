@@ -1,4 +1,4 @@
-"""Locate hinge pivots from locking fingers and paired window tabs."""
+"""Locate hinge pivots from locking fingers and paired tabs."""
 
 from collections import defaultdict
 
@@ -14,12 +14,12 @@ ORIENTATION = (" [ori=0 -1 0 1 0 0 0 0 1]", "", " [ori=1 0 0 0 0 1 0 -1 0]")
 WINDOW_TABS = {"2-4cylo", "bump5000"}
 
 
-def _finger(center, axis, sequence, *, group=None, radius=6):
+def _finger(center, orientation, sequence, *, group=None, radius=6):
     name = f" [group={group}]" if group else ""
     pos = " ".join(map(_number, center))
     return (
         f"0 !LDCAD SNAP_FGR{name} [genderOfs=M] [seq={sequence}] [radius={radius}]"
-        f" [pos={pos}]{ORIENTATION[axis]} [mirror=cor]"
+        f" [pos={pos}]{orientation} [mirror=cor]"
     )
 
 
@@ -74,10 +74,50 @@ def click_hinge(geometry, faces):
             sequence = "5 8 5" if name == "clh14" else "4.5 8 4.5"
         else:
             return None
-        lines.append(_finger(center, axis, sequence, group="lckHng"))
+        lines.append(_finger(center, ORIENTATION[axis], sequence, group="lckHng"))
     if base := printed_base(geometry.code):
         return _printed_hinges(geometry.code, base, faces, pivots)
     return lines
+
+
+def visor_candidate(code, description):
+    return not code.startswith("s/") and description.lstrip("~").startswith("Minifig Helmet Visor ")
+
+
+def visor(geometry, faces):
+    """Two inward-facing tabs locate the pivot, even on mirrored visor halves."""
+    if not visor_candidate(geometry.code, geometry.description) or not resolved(geometry):
+        return None
+    tabs = [ref for ref in faces.connector_refs(geometry.code) if ref[0] in {"bump5000", "4-8sphe"}]
+    if len(tabs) != 2 or tabs[0][0] != tabs[1][0]:
+        return None
+    name, left, _ = tabs[0]
+    right = tabs[1][1]
+    if not np.array_equal(left * [-1, 1, 1], right):
+        return None
+    center = (left + right) / 2
+    span = abs(left[0])
+    wide = name == "4-8sphe" and span == 16
+    if not wide and not 14.5 <= span <= 15.105:
+        return None
+    for _, pos, matrix in tabs:
+        # Bumps project along local -Y, hemispheres along +Y.
+        height = matrix[0, 1] * np.sign(pos[0])
+        radius = np.linalg.norm(matrix[:, 0])
+        if not np.allclose(matrix.T @ matrix, np.diag([radius**2, height**2, radius**2])):
+            return None
+        if name == "bump5000":
+            if radius not in (1.75, 2) or not 1 <= height <= 2:
+                return None
+        elif wide:
+            if radius != 2 or height != -1.5:
+                return None
+        elif radius != 1.5 or not -1.01 <= height <= -1:
+            return None
+    if wide:
+        # The wider visor fits the ungrouped hinge on the clone trooper helmet.
+        return [_finger(center, " [ori=0 1 0 -1 0 0 0 0 1]", "1 27 1", radius=1.5)]
+    return [_finger(center, " [ori=0 -1 0 0 0 -1 1 0 0]", "2 28 2", group="visor", radius=2)]
 
 
 def pane_candidate(description):
@@ -100,12 +140,12 @@ def window_pane(geometry, faces):
         if not np.array_equal(right - left, [72, 0, 0]):
             return None
         if np.array_equal(a, [[0, 2, 0], [-2, 0, 0], [0, 0, 2]]) and np.array_equal(b, a * [1, -1, 1]):
-            return [_finger((left + right) / 2, 0, "72", group="win-1-4-3", radius=2)]
+            return [_finger((left + right) / 2, ORIENTATION[0], "72", group="win-1-4-3", radius=2)]
     else:
         (_, top, a), (_, bottom, b) = sorted(tabs, key=lambda tab: tab[1][1])
         if not np.array_equal(bottom - top, [0, 59, 0]):
             return None
         # The half cylinders start on the back of the pane. The axle bisects its thickness.
         if np.array_equal(a, [[2, 0, 0], [0, 0, -2], [0, 4, 0]]) and np.array_equal(b, a * [-1, 1, -1]):
-            return [_finger((top + bottom + a[:, 1]) / 2, 1, "60", radius=2)]
+            return [_finger((top + bottom + a[:, 1]) / 2, ORIENTATION[1], "60", radius=2)]
     return None

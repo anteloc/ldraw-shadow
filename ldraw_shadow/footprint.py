@@ -13,6 +13,7 @@ from ldraw.pieces import Piece
 TUBE_ARCS = {"1-4stud4", "2-4stud4", "3-4stud4", "1-8stud4", "3-16stud4"}
 # Local Z of the click hinge pivot, measured from each primitive's origin.
 CLICK_PIVOTS = {"clh4": 4, "clh7": 4, "clh10": 4, "clh11": 4, "clh14": 10, "clh15": -10}
+CONNECTORS = set(CLICK_PIVOTS) | {"axlehol6", "zstud", "znap6", "4-8sphe", "bump5000"}
 NO_TRIANGLES = np.empty((0, 3, 3))
 
 
@@ -23,7 +24,7 @@ class Faces:
         self.parts = parts
         self.cache = {}
         self.arcs = {}
-        self.fingers = {}
+        self.instances = {}
 
     def footprint(self, code, y=None):
         """The part's outline from above or, given ``y``, only its horizontal faces at that height."""
@@ -85,8 +86,12 @@ class Faces:
         return self.arcs.get(code.lower().replace("\\", "/"), ())
 
     def click_fingers(self, code):
+        return (ref for ref in self.connector_refs(code) if ref[0] in CLICK_PIVOTS)
+
+    def connector_refs(self, code):
+        """Selected connector primitives transformed through their parent subfiles."""
         self.triangles(code)
-        return self.fingers.get(code.lower().replace("\\", "/"), ())
+        return self.instances.get(code.lower().replace("\\", "/"), ())
 
     def triangles(self, code, visiting=frozenset()):
         key = code.replace("\\", "/").lower()
@@ -100,7 +105,7 @@ class Faces:
             return NO_TRIANGLES  # unresolvable subfile, skipped like pyldraw3 does
         triangles = []
         arcs = []
-        fingers = []
+        instances = []
         for obj in objects:
             if isinstance(obj, Triangle | Quadrilateral):
                 points = np.array([(p.x, p.y, p.z) for p in obj.points], dtype=float)
@@ -118,12 +123,12 @@ class Faces:
                         arcs.append((position, -matrix[:, 1]))
                     for center, up in self.arcs.get(name, ()):
                         arcs.append((matrix @ center + position, matrix @ up))
-                    if name in CLICK_PIVOTS:
-                        fingers.append((name, position, matrix))
-                    for finger, offset, frame in self.fingers.get(name, ()):
-                        fingers.append((finger, matrix @ offset + position, matrix @ frame))
-        if fingers:
-            self.fingers[key] = fingers
+                    if name in CONNECTORS:
+                        instances.append((name, position, matrix))
+                    for primitive, offset, frame in self.instances.get(name, ()):
+                        instances.append((primitive, matrix @ offset + position, matrix @ frame))
+        if instances:
+            self.instances[key] = instances
         self.arcs[key] = arcs
         self.cache[key] = np.array(triangles).reshape(-1, 3, 3) if triangles else NO_TRIANGLES
         return self.cache[key]

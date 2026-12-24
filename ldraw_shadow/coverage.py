@@ -8,7 +8,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from ldraw import load_model
-from ldraw.connection_types import METADATA_SOURCES, ConnectionKind
+from ldraw.connection_types import METADATA_SOURCES
 from ldraw.errors import PartError
 from ldraw.part_geometry import clear_part_geometry_cache
 
@@ -16,10 +16,9 @@ from ldraw_shadow.footprint import Faces
 from ldraw_shadow.generator import WORKERS, is_duplo_socket, is_receptacle, is_stud
 from ldraw_shadow.library import deferred, open_parts, title
 from ldraw_shadow.rules import single_underside
-from ldraw_shadow.wheels import is_wheel_mount
 
 
-def model_usage(directory, ldraw):
+def model_usage(directory, ldraw, *, occurrences=None):
     """Count each canonical part once per model, regardless of colour or quantity."""
 
     @lru_cache(maxsize=None)
@@ -54,16 +53,18 @@ def model_usage(directory, ldraw):
         if result.model is None:
             continue
         try:
-            codes = {
+            codes = Counter(
                 canonical(o.part_code.lower().replace("\\", "/"))
                 for o in result.model.iter_occurrences(include_steps=False)
                 if not any(step.model.name.lower().endswith(".dat") for step in o.path)
-            }
+            )
         except PartError as error:
             issues.append(f"{path.name}: {error}")
             continue
-        codes.discard(None)
-        usage.update(codes)
+        codes.pop(None, None)
+        usage.update(codes.keys())
+        if occurrences is not None:
+            occurrences.update(codes)
     return usage, issues
 
 
@@ -105,8 +106,7 @@ def _measure(codes):
         duplo = g.description.lstrip("~=").startswith("Duplo ")
         studs = [f for f in features if is_stud(f) or (duplo and is_stud(f, duplo=True))]
         sockets = [f for f in features if is_receptacle(f) or (duplo and is_duplo_socket(f))]
-        mounts = [f for f in features if is_wheel_mount(f) or f.kind is ConnectionKind.HINGE]
-        generated = {f.connection_provenance.archive_member for f in studs + sockets + mounts} & _additions
+        generated = {f.connection_provenance.archive_member for f in features} & _additions
         if generated:
             status = "generated" if f"parts/{code}.dat" in generated else "inherited"
         elif deferred(g.description):

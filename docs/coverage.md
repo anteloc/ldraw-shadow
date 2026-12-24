@@ -11,6 +11,41 @@ The generator adds missing files to `work/offLibShadow` and packs the result as
 existing shadows. To evaluate changed rules from scratch, give `--work` a new
 path such as `work/trial/offLibShadow`. The archive and reports go beside it.
 
+## Count individual parts
+
+Measure an existing working library without generating any shadow files.
+
+```sh
+uv run ldraw-shadow coverage --models ../ldraw-nova/data/models-annotated
+```
+
+Use `--ldraw` to select the LDraw library and `--work` to select the shadow
+folder. Keep the matching `.csl` archive beside that folder. Omit `--models`
+to skip the model scan and leave the usage counts blank.
+
+The command counts each ordinary `Part` in `parts/*.dat` once, including
+printed parts and stickers. It excludes subparts, shortcuts, aliases, moved
+numbers and flexible or colour-specific entries. A separate total covers all
+top-level entries. Both totals distinguish three measures.
+
+* **Own file** counts codes with a matching shadow file.
+* **Own or referenced file** also counts codes that use a shadowed primitive,
+  subpart or part at any depth.
+* **Resolved snaps** counts codes where pyldraw3 finds at least one LDCad
+  shadow connection. A file can contain only hints or clear inherited snaps.
+  One resolved snap does not guarantee every connector is covered.
+
+The command writes two reports beside the archive.
+
+* `part-shadow-coverage.tsv` lists the three measures, snap count, source files
+  and any resolution error for each top-level entry. Filter `category` to
+  `Part` for the individual parts total.
+* `remaining-parts.tsv` lists individual parts with no own or referenced
+  shadow file. With `--models`, it ranks parts by distinct models, breaking
+  ties by total occurrences. Parts protected by existing shadows and stickers
+  are grouped separately. The `generator_missing` flag records whether a code
+  appears in the last full run's `missing.tsv` and is blank without that file.
+
 ## Generate selected parts
 
 Pass part codes to try the same rules on a small set. Include the base and
@@ -103,9 +138,81 @@ Each half of windscreen `30298` supplies one complete hinge. Each half of
 panel `30625` supplies one finger, so the generator writes the hinge on the
 assembled panel.
 
+## Helmet visors
+
+```sh
+uv run ldraw-shadow generate 2447b 30090 61190f
+```
+
+The generator locates the pivot halfway between two inward-facing tabs.
+Visor `2447b` and diving mask `30090` use the `visor` group on helmet `2446`.
+The mask's pivot is 6.5 LDU below its origin. The wider tabs on `61190f`
+match the ungrouped hinge on helmet `61189`. The shape of the helmet can
+limit how far a visor rotates.
+
+## Znap connectors
+
+```sh
+uv run ldraw-shadow generate 32210 32212 32213 32228 76319
+```
+
+The `znap` group pairs a connector stud with the end of a beam or grid.
+For example, place beam `32210` 40 LDU along Z from connector `32212`
+with both in their original orientation. The stud and socket centres
+coincide at Z = 21.5 LDU. Grid `32213` gains six sockets and keeps all
+15 inherited holes.
+
+Include the individual parts when generating an assembly. Shortcut `76319`
+inherits two studs from core `32228`. The generator skips the rotating
+sections `32227` because they lack a complete `zstud` primitive.
+
+## Axles, pins and handles
+
+```sh
+uv run ldraw-shadow generate 2994 6580a 30285 33211 30155 2636 u9068 92716
+uv run ldraw-shadow generate s/40620s01 40620 14682 65571 33057 4324 11100
+```
+
+The generator checks opposing teeth in an axle hole, matches axle ends to
+their shafts and measures the recesses around pin holes. Wheel `30285`
+accepts a pin from one side only. Both exhaust pipes inherit their pin from
+`s/40620s01`, as does alias `65571`.
+
+For handles, the generator looks for a single exposed bar with a radius of
+4 LDU. It measures the grip and checks for stops at either end. The space
+around a grip can still limit rotation. For example, a minifigure hand fits
+the turkey leg `33057`, but a longer clip can hit the body of the leg.
+
+## Minifigure neckwear and accessory pins
+
+```sh
+uv run ldraw-shadow generate 30091 92590 30133 6132 30158a 30158 30158c01
+uv run ldraw-shadow generate 1613 96487 96491 94725 33322 14045
+```
+
+The generator checks the opening at both ends of a neck accessory. Narrow
+openings fit the torso post on `973`. Wider openings, such as the bandana
+`30133`, fit the base of a head that supplies a radius-8 connector, such as
+`3626b`. The two backpack positions inherit their opening from `30158a`.
+The scuba tank `30091` has a rounded collar above its straight bore. Allow
+4 LDU between the torso and head to clear it.
+
+The small pins on antlers, flowers and hair decorations fit a radius-2
+socket, such as the one on `92257`. The generator locates the shoulder from
+the closed tip and the cylinder length. On bow `94725`, the tip is at the
+part origin and the shoulder is 5.5 LDU above it. The shape around a pin
+can limit which accessories fit a particular socket.
+
+Tiara `33322` and headphones `14045` model the pin with a radius of 1.875
+LDU for clearance. Both use a nominal radius of 2 LDU for snapping.
+The tiara fits hair `92256`. The headphones fit cap `11303` in assembly
+`11303c01`, but the existing cap shadow lacks the top socket. The
+generator leaves that file unchanged.
+
 ## What to check first
 
-Filter `coverage.tsv` by `missing`, then review `studs-only` for parts that
+For stud and socket gaps in models, use `coverage.tsv` from
+`generate --all --models`. Filter by `missing`, then review `studs-only` for parts that
 should also have underside sockets. Rows are ranked by the number of distinct
 `.mpd` and `.ldr` files using a part. Each model counts once per part across
 colours, copies and reachable submodels. Moved part numbers are combined.
@@ -113,12 +220,14 @@ colours, copies and reachable submodels. Moved part numbers are combined.
 The `studs` and `sockets` columns count distinct positions and directions in
 the merged metadata, including inherited connections and Duplo-sized studs
 and sockets on Duplo parts. A zero can be correct. Many baseplates have
-studs only. Wheel mounts and hinges affect the coverage status and leave both stud
-counts unchanged. A part can appear in a model without using its mount.
+studs only. The socket count includes non-centred radius-6 openings, including
+those on torso accessories. Wheel mounts, hinges, axles, small accessory pins
+and handles affect the coverage status and leave both stud counts unchanged.
+A part can appear in a model without using its new connection.
 
 | Status | Meaning |
 | --- | --- |
-| `generated`, `inherited` | Added studs, sockets, wheel mounts or hinges come from the part itself or from a file it uses. |
+| `generated`, `inherited` | An added connection comes from the part itself or from a file it uses. |
 | `existing` | The original library already supplies sockets. |
 | `kept` | An existing part shadow was preserved and no stud socket was detected. |
 | `missing` | The geometry suggests a possible gap in the stud connections. |

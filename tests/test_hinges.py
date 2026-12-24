@@ -104,3 +104,21 @@ def test_rotated_finger_pairs_reproduce_authored_pivots(ldraw_dir, official_shad
         (original,) = hinges(parts, code)
         assert snap.position == original.position and snap.axis == original.axis
         assert snap.profile == original.profile and snap.group == original.group
+
+
+def test_visors_pivot_between_opposed_tabs_and_match_existing_helmets(ldraw_dir, official_shadow, tmp_path):
+    work = work_copy(official_shadow, tmp_path / "shadow")
+    for r in generate_selected(ldraw_dir, work, ["2447", "48489", "10908", "98129", "s/2447bs01"]):
+        assert r.status != "written"
+    codes = ["15446", "2447b", "30090", "46304", "61190f"]
+    assert all(r.status == "written" and r.rule == "visor" for r in generate_selected(ldraw_dir, work, codes))
+    parts = open_parts(ldraw_dir, [pack(work)])
+    for code in codes:
+        template, helmet = ("48489", "61189") if code == "61190f" else ("2447", "2446")
+        (original,) = hinges(parts, template)
+        (seat,) = [f for f in hinges(parts, helmet) if f.group == original.group]
+        (pivot,) = hinges(parts, code)
+        assert pivot.group == original.group and pivot.profile == original.profile
+        assert xyz(pivot.position) == (0, 6.5 if code == "30090" else 0, 0)
+        assert pivot.frame == original.frame and connections_compatible(pivot, seat)
+    assert {r.status for r in generate_selected(ldraw_dir, work, codes)} == {"covered"}
